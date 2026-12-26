@@ -1,8 +1,56 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><title>2F カード台帳</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23204943'/%3E%3Cpath d='M11 12h18v5H11zm0 9h12v7H11z' fill='%23fff'/%3E%3C/svg%3E"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="compact.css"><link rel="stylesheet" href="web.css"><link rel="stylesheet" href="reports.css"></head>
-<body><section id="web-start" class="web-start"><div class="web-start-card"><div class="eyebrow">2F / WEB</div><h1>カード台帳を開く</h1><p>アプリ本体はWeb上、カードDBとExcel原本はこのPC内です。外部へデータを送信しません。</p><div class="web-step"><h2>1. カードDB</h2><p>「カードDB.json」がある作業フォルダを選んでください。</p><button id="web-data-folder" class="primary">作業フォルダを選ぶ</button><label class="web-file">またはJSONファイルを選ぶ <input id="web-data-file" type="file" accept=".json,application/json"></label><small id="web-data-name">未選択</small></div><div class="web-step"><h2>2. Excel原本</h2><p>元の5ファイルがあるフォルダを選んでください。同じ作業フォルダにある場合は自動確認します。</p><button id="web-template-folder" class="secondary">Excel原本フォルダを選ぶ</button><label class="web-file">またはExcel 5ファイルを選ぶ <input id="web-template-files" type="file" accept=".xlsx" multiple></label><small id="web-template-name">未選択</small></div><p id="web-status" role="status">フォルダを選択してください。</p><button id="web-launch" class="primary" disabled>台帳を開く</button><p class="web-note">フォルダ選択なら変更はPC内のカードDBへ保存します。ファイル選択だけの場合は、作業後にカードDBをダウンロードしてください。</p></div></section><div id="web-app" hidden><div class="shell"><aside class="sidebar"><a class="brand" href="#cards"><span class="brandmark">2F</span><span>カード台帳<small>名簿をひとつに。用紙はいつもどおり。</small></span></a><nav id="nav" aria-label="メインメニュー"></nav><div class="sidebar-bottom"><span class="local-dot"></span> このPCで管理<span id="storage-label">ブラウザ内に保存</span><button id="connect" class="secondary full">保存フォルダを選ぶ</button><button id="db-save" class="quiet full">カードDBをファイル保存</button><button id="db-load" class="quiet full">カードDBを読み込む</button></div></aside>
+<body>
+<section id="web-start" class="web-start">
+ <div class="web-start-card">
+  <div class="eyebrow">2F / WEB</div>
+  <h1>カード台帳を開く</h1>
+  <p>データはこのPC内で処理します。カードDBやExcelを外部に送信しません。</p>
+  <div class="web-modes" role="group" aria-label="台帳の始め方">
+   <button id="web-mode-existing" data-mode="existing" aria-pressed="true">既存の台帳を開く</button>
+   <button id="web-mode-new" data-mode="new" aria-pressed="false">空の台帳を作る</button>
+   <button id="web-mode-import" data-mode="import" aria-pressed="false">Excelから作る</button>
+  </div>
+  <div class="web-step" id="web-data-step">
+   <h2>カードDB</h2>
+   <p>「カードDB.json」が入った作業フォルダか、保存済みのJSONファイルを選んでください。</p>
+   <button id="web-data-folder">作業フォルダを選ぶ</button>
+   <label class="web-file">またはJSONファイルを選ぶ <input id="web-data-file" type="file" accept=".json,application/json"></label>
+   <small id="web-data-name">未選択</small>
+  </div>
+  <div class="web-step" id="web-first-step" hidden>
+   <h2>患者とスタッフが0人の台帳を作ります</h2>
+   <p>「患者を追加」から入力を始められます。Excel原本は帳票を出力するときに指定できます。</p>
+  </div>
+  <div class="web-step" id="web-template-step">
+   <h2>Excel原本 <span id="web-template-mark">任意</span></h2>
+   <p id="web-template-hint">5冊が作業フォルダにあれば自動で読み込みます。後から「Excelへ反映」でも選べます。</p>
+   <button id="web-template-folder">Excel原本フォルダを選ぶ</button>
+   <label class="web-file">またはExcel 5ファイルを選ぶ <input id="web-template-files" type="file" accept=".xlsx" multiple></label>
+   <small id="web-template-name">未選択</small>
+  </div>
+  <p id="web-status" role="status"></p>
+  <button id="web-launch" class="primary" disabled>台帳を開く</button>
+  <p id="web-save-hint" class="web-note"></p>
+ </div>
+</section>
+<dialog id="web-import-dialog" aria-labelledby="web-import-title">
+ <div class="dialog-header"><h2 id="web-import-title">取り込み内容の確認</h2></div>
+ <div class="dialog-body">
+  <p id="web-import-summary"></p>
+  <p>排泄チェック表の「患者一覧」に載っている方を入院中として登録します。性別、メモ、体重、過去の履歴は取り込みません。</p>
+  <p>入浴・排泄は全員を対象として始めます。作成後に対象外の方、個人設定、手動の空白行を確認してください。</p>
+  <ul id="web-import-notes"></ul>
+  <p>Excel原本と既存のカードDBは変更しません。</p>
+ </div>
+ <div class="dialog-footer">
+  <button id="web-import-cancel">戻る</button>
+  <button id="web-import-confirm" class="primary">この内容で台帳を作る</button>
+ </div>
+</dialog>
+<div id="web-app" hidden><div class="shell"><aside class="sidebar"><a class="brand" href="#cards"><span class="brandmark">2F</span><span>カード台帳<small>名簿をひとつに。用紙はいつもどおり。</small></span></a><nav id="nav" aria-label="メインメニュー"></nav><div class="sidebar-bottom"><span class="local-dot"></span> このPCで管理<span id="storage-label">ブラウザ内に保存</span><button id="connect" class="secondary full">保存フォルダを選ぶ</button><button id="db-save" class="quiet full">カードDBをファイル保存</button><button id="db-load" class="quiet full">カードDBを読み込む</button></div></aside>
 <div class="workspace"><header class="topbar"><span id="breadcrumb">患者 / 個人カード</span><div class="top-actions"><label class="theme-control">配色<select id="theme-select" aria-label="カラーパレット"></select></label><span id="save-status" role="status">読み込み中</span><button id="undo" class="quiet" disabled>↶ 元に戻す</button><button id="new-person" class="primary">＋ 患者を追加</button></div></header><main id="main"></main></div></div></div>
 <dialog id="person-dialog" aria-labelledby="person-title"></dialog><dialog id="message-dialog" aria-labelledby="message-title"></dialog><div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="db-file" accept=".json" hidden><input type="file" id="excel-file" accept=".xlsx" multiple hidden>
-<script src="themes.js"></script><script src="config.js"></script><script src="core.js"></script><script src="excel.js"></script><script src="reports.js"></script><script src="bootstrap.js"></script></body></html>
+<script src="themes.js"></script><script src="config.js"></script><script src="core.js"></script><script src="excel.js"></script><script src="reports.js"></script><script src="import.js"></script><script src="bootstrap.js"></script></body></html>
