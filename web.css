@@ -7,3 +7,20 @@
 .web-file{display:inline-flex;align-items:center;gap:7px;margin-left:10px;font-size:12px;color:var(--ink)}.web-file input{max-width:200px;font-size:10px}
 #web-status{min-height:24px;font-size:12px;color:var(--amber)}#web-launch{width:100%;padding:10px}.web-note{font-size:11px;margin-top:12px}
 @media(max-width:600px){.web-start-card{padding:16px}.web-file{display:flex;margin:9px 0 0}}
+.room-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.room-grid h2{margin-bottom:6px}
+.sheet-field{flex-direction:row;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sheet-field select{width:86px}
+.room-grid .needs-day{border:2px solid var(--accent-c)}
+.bath-room-move{display:flex;justify-content:space-between;align-items:center;width:100%;padding:3px 7px;font-size:11px;margin:7px 0 4px;background:var(--canvas)}
+.bath-room-move:first-child{margin-top:0}
+.bath-room-move span{font-size:10px}
+.bath-room-move:hover{background:var(--accent-a);color:var(--on-accent-a)}
+.bath-room-move.drop-before{border-top:3px solid var(--accent-c)}
+.status-log,.change-editor,#sheet-readout{font-size:12px}
+#sheet-readout{padding:6px 0;color:var(--ink)}
+#status-hint:not(:empty),.status-log,.change-editor{margin-top:9px}
+.status-log summary,.change-editor summary{cursor:pointer;width:fit-content}
+.change-add,#extra-changes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+#extra-changes .tag button{padding:0 3px;border:0}
+.change-editor small{color:var(--muted)}

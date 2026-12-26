@@ -50,7 +50,11 @@
   });
   return root.WardExcel.zip(entries);
  }
- function reportHTML(sheets){return sheets.map((s,i)=>`<section class="report-paper"><div class="report-page-number">${i+1} / ${sheets.length}</div><h2>${esc(s.title)}</h2><p>${esc(s.subtitle)}</p><table><colgroup>${s.widths.map(w=>`<col style="width:${w}ch">`).join('')}</colgroup><thead><tr>${s.headers.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(v=>`<td>${esc(typeof v==='number'?v.toFixed(2):v)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('');}
+ function previewColumns(widths){
+  const total=widths.reduce((sum,v)=>sum+v,0)||1;
+  return widths.map(width=>`<col style="width:${100*width/total}%">`).join('');
+ }
+ function reportHTML(sheets){return sheets.map((s,i)=>`<section class="report-paper"><div class="report-page-number">${i+1} / ${sheets.length}</div><h2>${esc(s.title)}</h2><p>${esc(s.subtitle)}</p><table><colgroup>${previewColumns(s.widths)}</colgroup><thead><tr>${s.headers.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(v=>`<td>${esc(typeof v==='number'?v.toFixed(2):v)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('');}
  // Read the generated OOXML, including merged cells, column widths and cached values.
  // Excel-specific drawing objects and conditional formatting are outside this preview.
  function excelHTML(w){
@@ -66,7 +70,10 @@
    const merges=new Map(),covered=new Set();for(const e of doc.querySelectorAll('mergeCell')){const [from,to]=e.getAttribute('ref').split(':'),fc=num(from.match(/[A-Z]+/)[0]),fr=Number(from.match(/\d+/)[0]),tc=num(to.match(/[A-Z]+/)[0]),tr=Number(to.match(/\d+/)[0]);merges.set(from,{cols:tc-fc+1,rows:tr-fr+1});for(let r=fr;r<=tr;r++)for(let c=fc;c<=tc;c++)if(r!==fr||c!==fc)covered.add(col(c)+r);}
    const hidden=new Set(),widths={};for(const e of doc.querySelectorAll('cols > col'))for(let c=Number(e.getAttribute('min'));c<=Number(e.getAttribute('max'));c++){if(e.getAttribute('hidden')==='1')hidden.add(c);widths[c]=Number(e.getAttribute('width')||10);}
    const rowInfo=new Map([...doc.querySelectorAll('sheetData > row')].map(e=>[Number(e.getAttribute('r')),e]));
-   let html=`<section class="report-paper"><h2>${esc(name)}</h2><table class="excel-preview"><colgroup>`;for(let c=startCol;c<=endCol;c++)if(!hidden.has(c))html+=`<col style="width:${widths[c]||10}ch">`;html+='</colgroup><tbody>';
+   // Keep Excel's column proportions but allow wide sheets to fit the paper.
+   const visible=[];
+   for(let c=startCol;c<=endCol;c++)if(!hidden.has(c))visible.push(widths[c]||10);
+   let html=`<section class="report-paper"><h2>${esc(name)}</h2><table class="excel-preview" aria-label="${esc(name)}"><colgroup>${previewColumns(visible)}</colgroup><tbody>`;
    for(let r=startRow;r<=endRow;r++){const info=rowInfo.get(r);if(info?.getAttribute('hidden')==='1')continue;html+=`<tr style="height:${Number(info?.getAttribute('ht')||20)}pt">`;for(let c=startCol;c<=endCol;c++){const ref=col(c)+r;if(hidden.has(c)||covered.has(ref))continue;const v=s.cells[ref]||{value:'',style:0},m=merges.get(ref);let value=v.value;const fmt=Number(xfs[v.style]?.getAttribute('numFmtId')||0);if(typeof value==='number'&&[14,15,16,17,22].includes(fmt)){const date=new Date(Date.UTC(1899,11,30)+value*86400000);value=`${date.getUTCMonth()+1}/${date.getUTCDate()}`;}
     html+=`<td ${m?`colspan="${m.cols}" rowspan="${m.rows}"`:''} style="${css(v.style)}">${esc(value)}</td>`;}html+='</tr>';}
    return html+'</tbody></table></section>';

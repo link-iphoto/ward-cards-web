@@ -149,7 +149,7 @@
    const colorOf=p=>p?.nameColor||seed.state.residents.find(x=>x.id===p?.id)?.nameColor||'black';
    const s=key==='map'?'２階':'元データ';for(const slot of seed.slots){const p=bedMap.get(slot.bed);put(s,slot.cell,p?.name||'');bind(s,slot.cell,p,'name');if(key==='food'){put(s,slot.mealCell,p?.meal||'');bind(s,slot.mealCell,p,'meal');}}
    for(const slot of seed.slots){const p=bedMap.get(slot.bed),color=colorOf(p);w.sheets[s].patches[slot.cell].style=ns.style(w.sheets[s].cells[slot.cell]?.style||0,color);if(key==='food')w.sheets[s].patches[slot.mealCell].style=ns.style(w.sheets[s].cells[slot.mealCell]?.style||0,color);}
-   if(key==='map'){put(s,'D21',dateSerial(date),'TODAY()');put(s,'C23',`　　　${people.size}床（入所中）`);}
+   if(key==='map'){put(s,'D21',dateSerial(date),'TODAY()');put(s,'C23',`　　　${people.size}床（入院中）`);}
    else {
     for(const sn of ['談話','Ａ','Ｂ'])for(const [r,c] of Object.entries(w.sheets[sn].cells))if(c.formula){const refs=[...c.formula.matchAll(/元データ!\$?([A-Z]+)\$?(\d+)/g)];if(!refs.length)throw Error('食事用紙の式を確認してください：'+sn+'!'+r);put(sn,r,get(w,'元データ',refs[0][1]+refs[0][2]),c.formula);}
     for(const [r,c] of Object.entries(w.sheets['経管'].cells))if(c.formula){
@@ -173,6 +173,7 @@
    hideHelper(w.sheets[sn],'T');
   }
   if(key==='bath'){
+   WardCore.migrateRooms(state);
    for(const sn of ['月木am','月木pm','火金am','火金pm']){const footer=bathFooterRow(w.sheets[sn],sn),missing=25-footer;if(missing)insertDetailRows(w,sn,footer-1,missing);}
    for(const sn of ['月木洗濯表','火金洗濯表']){
     const sheet=w.sheets[sn],first=sheet.cells.B26?0:sheet.cells.B25?1:2;
@@ -185,9 +186,9 @@
     for(let i=0;i<22;i++){
      const p=arr[i],r=i+3,b=p?.bath||{},room=p?Number(p.bed.split('-')[0]):'',previous=arr[i-1],same=previous&&room===Number(previous.bed.split('-')[0]);
      put(sn,'M'+r,room);put(sn,'A'+r,room&&!same?room:'',`IF(M${r}="","",IF(M${r}=M${r-1},"",M${r}))`);
-     const short=v=>({'ストレッチャー':'スト','車椅子':'車'})[v]||v||'';
-     for(const [col,val] of Object.entries({B:p?.name||'',D:b.sheets||'',E:b.kind||'',F:'',G:'',H:short(b.outbound),I:short(b.change),J:short(b.inbound)}))put(sn,col+r,val);
-     for(const [col,field] of Object.entries({B:'name',D:'bath.sheets',E:'bath.kind',H:'bath.outbound',I:'bath.change',J:'bath.inbound'}))bind(sn,col+r,p,field);
+     const short=v=>v==='ストレッチャー'?'スト':v==='車椅子'?'車':v||'';
+     for(const [col,val] of Object.entries({B:p?.name||'',D:WardCore.sheetDay(state,p),E:b.kind||'',F:'',G:'',H:short(b.outbound),I:short(b.change),J:short(b.inbound)}))put(sn,col+r,val);
+     for(const [col,field] of Object.entries({B:'name',E:'bath.kind',H:'bath.outbound',I:'bath.change',J:'bath.inbound'}))bind(sn,col+r,p,field);
      put(sn,'C'+r,p?'様':'',`IF(B${r}="","","様")`);
     }
     hideHelper(w.sheets[sn],'M');
@@ -221,10 +222,10 @@
     const plans=rooms.map(room=>{const roomBeds=beds.filter(b=>b.startsWith(room+'-')),members=placed.filter(id=>WardCore.careBlankRoom(id)===room||people.get(id)?.bed.startsWith(room+'-')),vacant=roomBeds.filter(b=>!bedMap.has(b));return {room,members,vacant,count:Math.max(0,roomBeds.length-members.length)};});
     let surplus=plans.reduce((n,x)=>n+x.count,0)-(cap-placed.length);
     for(let i=plans.length-1;i>=0&&surplus;i--){const trim=Math.min(surplus,plans[i].count);plans[i].count-=trim;surplus-=trim;}
-    for(const plan of plans){for(const id of plan.members){const p=people.get(id);arr.push({p,bed:p?.bed||''});}for(const bed of plan.vacant.slice(0,plan.count))arr.push({p:null,bed});ends.push(arr.length+10);}
+    for(const plan of plans){for(const id of plan.members){const p=people.get(id);arr.push({p,bed:p?.bed||''});}for(let i=0;i<plan.count;i++)arr.push({p:null,bed:plan.vacant[i]||''});ends.push(arr.length+10);}
     if(arr.length!==cap)throw Error(group+'のベッド枠と用紙の行数が一致しません。');
     for(let i=0;i<cap;i++){
-     const {p,bed}=arr[i],r=i+11,source=p?rowMap.get(p.id):!bedMap.has(bed)?seed.beds.indexOf(bed)+2:null,flags=p?WardCore.careCells(p):{remark:'',checks:['','',''],gray:true};
+     const {p,bed}=arr[i],r=i+11,source=p?rowMap.get(p.id):bed&&!bedMap.has(bed)?seed.beds.indexOf(bed)+2:null,flags=p?WardCore.careCells(p):{remark:'',checks:['','',''],gray:true};
      put(sn,cols[0]+r,p?.bed||'',source?`IF(患者一覧!B${source}="","",患者一覧!A${source})`:undefined);
      put(sn,cols[1]+r,p?.name||'',source?`IF(患者一覧!B${source}="","",患者一覧!B${source})`:undefined);
      bind(sn,cols[0]+r,p,'bed');bind(sn,cols[1]+r,p,'name');
