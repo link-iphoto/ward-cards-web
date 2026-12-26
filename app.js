@@ -99,7 +99,7 @@
   };
  }
  function board(family){const groups=Object.entries(C.GROUPS).filter(([k,g])=>g.family===family),placed=new Set(groups.flatMap(([k])=>state.orders[k])),unassigned=active().filter(p=>C.eligible(p,family)&&!placed.has(p.id)).sort(bedSort);let description={bath:'部屋の見出しで枠内の同室者をまとめて移動。個別の順番はドラッグで調整できます。',care:'部屋ごとに表示。同じ部屋の中で電カルの順番に並べ替えできます。',laundry:'部屋・ベッド番号の昇順固定です。変更は個人カードで行います。'}[family];
-  return header(names[family],description,`<button class="secondary" data-route="export">Excelへ反映 ↗</button>`)+`<div class="toolbar"><span class="tag">${family==='laundry'?'部屋・ベッド順 固定':family==='care'?'同じ部屋の中でドラッグ':'ドラッグで並べ替え'}</span><span class="subtle">${directory?'変更は作業フォルダに自動保存します。':'終了前にカードDBをファイル保存してください。'}</span></div><div class="board ${family} ${groups.length===2?'two':''}">${groups.map(([k,g])=>`<section class="lane"><div class="lane-header"><h3>${g.label}${family!=='bath'?`<small>${k.endsWith('A')?'215～222':'202～213・223・225'}</small>`:''}</h3><span>${state.orders[k].length} / ${g.cap}${family==='care'?'行':family==='bath'?'枠':'人'}</span></div><div class="lane-list" data-drop="${k}">${placementCards(k,family)||'<div class="empty">ここへカードを移動</div>'}</div>${family==='bath'?`<button class="add-blank" data-add-blank="${k}" ${state.orders[k].length>=g.cap?'disabled':''}>＋ 空白行</button>`:''}</section>`).join('')}</div><section class="unassigned ${family==='care'&&unassigned.length?'unassigned-fixed':''}"><h3>未配置 <span class="tag amber">${unassigned.length}人</span></h3><div class="lane-list" data-drop="unassigned-${family}">${unassigned.map((p,i)=>sortCard(p.id,'unassigned-'+family,i)).join('')||'<span class="subtle">対象者は全員配置されています。</span>'}</div></section>`;
+  return header(names[family],description,`<button class="secondary" data-route="export">Excelへ反映 ↗</button>`)+`<div class="toolbar"><span class="tag">${family==='laundry'?'部屋・ベッド順 固定':family==='care'?'同じ部屋の中でドラッグ':'ドラッグで並べ替え'}</span><span class="subtle">${directory?'変更は作業フォルダに自動保存します。':'終了前にカードDBをファイル保存してください。'}</span></div><div class="board ${family} ${groups.length===2?'two':''}">${groups.map(([k,g])=>`<section class="lane"><div class="lane-header"><h3>${g.label}${family!=='bath'?`<small>${k.endsWith('A')?'215～222':'202～213・223・225'}</small>`:''}</h3><span>${state.orders[k].length} / ${g.cap}${family==='care'?'行':family==='bath'?'枠':'人'}</span></div><div class="lane-list" data-drop="${k}">${placementCards(k,family)||'<div class="empty">ここへカードを移動</div>'}</div>${family==='bath'?`<button class="add-blank" data-add-blank="${k}" ${state.orders[k].length>=g.cap?'disabled':''}>＋ 空白行</button>`:''}</section>`).join('')}</div><section class="unassigned"><h3>未配置 <span class="tag amber">${unassigned.length}人</span></h3><div class="lane-list" data-drop="unassigned-${family}">${unassigned.map((p,i)=>sortCard(p.id,'unassigned-'+family,i)).join('')||'<span class="subtle">対象者は全員配置されています。</span>'}</div></section>`;
  }
  function review(){const unresolved=state.issues.filter(q=>!q.resolved);return header('元データの食い違いを確認','患者一覧を基本に取り込みました。表記の違いは、本人を確認してひも付けてください。')+`<div class="notice info"><p>候補は名前・部屋から選んでいます。候補が正しいか確認してから確定してください。ベッド位置が違う場合は、個人カードの部屋・ベッドを修正できます。</p></div>`+unresolved.map(q=>`<section class="issue-card"><p><b>${esc(q.text)}</b></p><div class="issue-source">${esc(q.source)}</div><div class="issue-actions">${q.kind==='link'?`<select id="target-${q.id}" aria-label="対応する患者">${active().sort(bedSort).map(p=>`<option value="${p.id}" ${p.id===q.suggested?'selected':''}>${esc(p.bed+' '+p.name)}</option>`).join('')}</select><label class="checkline"><input type="checkbox" id="adopt-${q.id}">元用紙の「${esc(q.sourceName)}」を正式名にする</label><button class="primary" data-resolve="${q.id}">この人にひも付ける</button>`:`<button data-edit="${q.residentId}">個人カードを確認</button><button class="primary" data-resolve="${q.id}">現在の名簿の配置を採用</button>`}</div></section>`).join('')+(unresolved.length?'':`<div class="empty">取込内容の確認が完了しました。<br><button data-route="export" class="primary">出力前のチェックへ</button></div>`);}
  function rooms(){
@@ -168,7 +168,19 @@
  }
 
  function history(){return header('変更履歴','このブラウザで行った変更を100件まで残します。戻す操作は直近25回までです。')+`<section class="panel">${(state.history||[]).map(h=>`<div class="history-row"><time>${new Date(h.at).toLocaleString('ja-JP')}</time>${esc(h.label)}</div>`).join('')||'<p class="subtle">まだ変更はありません。</p>'}</section>`;}
- function render(){applyTheme(state.settings?.themeId||T.defaultId);nav();$('#breadcrumb').textContent='2階 / '+names[view];$('#main').innerHTML=({cards,bath:()=>board('bath'),care:()=>board('care'),laundry:()=>board('laundry'),rooms,staff:staffPage,review,reports:reportsPage,export:exportPage,history}[view]||cards)();status();}
+ function render(){
+  const main=$('#main'),placement=view==='bath'||view==='care';
+  const same=placement&&main.querySelector('.board.'+view);
+  const left=same?.scrollLeft,offsets=new Map();
+  if(same)for(const el of main.querySelectorAll('.lane>.lane-list,.unassigned>.lane-list'))offsets.set(el.dataset.drop,el.scrollTop);
+  main.classList.toggle('placement',placement);
+  applyTheme(state.settings?.themeId||T.defaultId);nav();$('#breadcrumb').textContent='2階 / '+names[view];$('#main').innerHTML=({cards,bath:()=>board('bath'),care:()=>board('care'),laundry:()=>board('laundry'),rooms,staff:staffPage,review,reports:reportsPage,export:exportPage,history}[view]||cards)();
+  if(same){
+   main.querySelector('.board').scrollLeft=left;
+   for(const el of main.querySelectorAll('.lane>.lane-list,.unassigned>.lane-list'))el.scrollTop=offsets.get(el.dataset.drop)||0;
+  }
+  status();
+ }
  function route(){view=location.hash.slice(1)||'cards';if(!names[view])view='cards';query='';filter='';render();window.scrollTo(0,0);}
  function field(label,name,value,type='text',options){return `<label class="field">${label}${options?`<select name="${name}">${options.map(([v,l])=>`<option value="${esc(v)}" ${value===v?'selected':''}>${esc(l)}</option>`).join('')}</select>`:`<input type="${type}" name="${name}" value="${esc(value)}" ${name==='name'?'required maxlength="60"':''}>`}</label>`;}
  function mobilityOptions(current){return [...new Set(['','ストレッチャー','車椅子','歩行器','独歩','杖歩行',current])].map(x=>[x,x||'未設定']);}
@@ -407,6 +419,26 @@
  document.addEventListener('drop',e=>{const lane=e.target.closest('[data-drop]');if(!dragId||!acceptsDrop(dragId,lane))return;e.preventDefault();const card=e.target.closest('.sort-card,.bath-room-move'),to=lane.dataset.drop,index=card?dropIndex(card,e,dragId):Number(lane.dataset.end??(state.orders[to]||[]).length);try{move(dragId,to,index);}catch(err){toast(err.message);}dragId=null;});
  // A pointer handle also supports touch and embedded browsers without native HTML drag.
  let pointerDrag=null;
+ // Pointer capture prevents the browser's native edge scrolling.
+ function placementDrag(p){
+  if(pointerDrag!==p||!p.card.isConnected)return;
+  const target=document.elementFromPoint(p.cx,p.cy);
+  const list=target?.closest('.lane>.lane-list,.unassigned>.lane-list');
+  const board=target?.closest('.board');
+  function speed(pos,start,end){
+   const edge=Math.min(42,(end-start)/4);
+   return Math.round(13*(Math.max(0,pos-end+edge)-Math.max(0,start+edge-pos))/edge);
+  }
+  if(list){
+   const r=list.getBoundingClientRect();
+   list.scrollTop+=speed(p.cy,r.top,r.bottom);
+  }
+  if(board&&board.scrollWidth>board.clientWidth){
+   const r=board.getBoundingClientRect();
+   board.scrollLeft+=speed(p.cx,r.left,r.right);
+  }
+  p.frame=requestAnimationFrame(()=>placementDrag(p));
+ }
  document.addEventListener('pointerdown',e=>{
   const handle=e.target.closest('.handle'),card=handle?.closest('.sort-card[data-id]');if(!card||e.button!==0)return;
   e.preventDefault();pointerDrag={id:card.dataset.id,x:e.clientX,y:e.clientY,card,started:false};handle.setPointerCapture?.(e.pointerId);
@@ -416,7 +448,10 @@
   document.querySelectorAll('.drop-before,.drop-after,.drag-over').forEach(el=>el.classList.remove('drop-before','drop-after','drag-over'));
   const target=document.elementFromPoint(e.clientX,e.clientY),lane=target?.closest('[data-drop]'),card=target?.closest('.sort-card,.bath-room-move');
   if(acceptsDrop(p.id,lane)){if(card)markDrop(card,e,p.id);else lane.classList.add('drag-over');}
-  if(e.clientY>window.innerHeight-45)window.scrollBy(0,20);else if(e.clientY<45)window.scrollBy(0,-20);
+  if($('#main').classList.contains('placement')){
+   p.cx=e.clientX;p.cy=e.clientY;
+   if(!p.frame)placementDrag(p);
+  }else if(e.clientY>window.innerHeight-45)window.scrollBy(0,20);else if(e.clientY<45)window.scrollBy(0,-20);
  });
  document.addEventListener('pointerup',e=>{
   if(!pointerDrag)return;const p=pointerDrag;pointerDrag=null;p.ghost?.remove();p.card.classList.remove('dragging');

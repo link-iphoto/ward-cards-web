@@ -38,3 +38,43 @@
 .change-add,#extra-changes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
 #extra-changes .tag button{padding:0 3px;border:0}
 .change-editor small{color:var(--muted)}
+
+/* Placement boards reserve space for the tray even when every lane is full. */
+.shell:has(#main.placement){height:100dvh;min-height:0;overflow:hidden}
+.shell:has(#main.placement) .workspace{display:flex;flex-direction:column;min-height:0}
+.workspace:has(#main.placement) .topbar{flex:none}
+#main.placement{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;margin:0 auto;padding-bottom:10px}
+.placement .page-heading,.placement .toolbar{flex:none}
+.placement .page-heading{margin-bottom:0}
+.placement .board{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;overflow-x:auto;overscroll-behavior:contain}
+.placement .board.bath{grid-template-columns:repeat(4,minmax(195px,1fr))}
+.placement .board.care{grid-template-columns:repeat(2,minmax(295px,1fr))}
+.placement .lane{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.placement .lane-header,.placement .lane>.add-blank{flex:none}
+.placement .lane>.lane-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.placement .unassigned{flex:none;margin-top:8px;padding:7px 10px}
+.placement .unassigned h3{margin:0 0 4px}
+.placement .unassigned>.lane-list{min-height:0;max-height:clamp(72px,20dvh,180px);overflow-y:auto;overscroll-behavior:contain;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr))}
+.placement .unassigned .sort-card.care{grid-template-columns:minmax(0,1fr) 102px}
+.placement .unassigned .care-preview{grid-column:2}
+.placement .unassigned .tags{grid-row:2;grid-column:1/-1;margin:0}
+.placement .unassigned .tags:empty{display:none}
+body:has(#main.placement) #toast{pointer-events:none;top:8px;bottom:auto}
+@media(max-width:760px){
+ .shell:has(#main.placement){display:flex;flex-direction:column}
+ .shell:has(#main.placement) .sidebar{flex:none;padding:5px 10px}
+ .shell:has(#main.placement) .workspace{flex:1}
+ .shell:has(#main.placement) .brand{display:none}
+ .shell:has(#main.placement) nav{margin:0}
+}
+@media(max-height:640px),(max-width:760px){
+ #main.placement{padding:6px 10px}
+ .placement .page-heading{align-items:center;margin-bottom:5px}
+ .placement .toolbar,.placement .page-heading .subtle,.placement .eyebrow{display:none}
+ .placement h1{font-size:16px;margin:0}
+ .placement .unassigned{margin-top:4px;padding:4px}
+}
+@media(max-height:440px){
+ .placement .page-heading,.workspace:has(#main.placement) .topbar{display:none}
+ .placement .unassigned>.lane-list{max-height:62px}
+}
