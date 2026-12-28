@@ -20,7 +20,27 @@
  function noteDownload(){
   savedRevision=state.revision;exported=true;status();
  }
- function status(){ $('#save-status').textContent=blocked?'保存できません：DBを退避してください':window.WARD_WEB_MODE?(window.WARD_WEB_SAVE_ERROR?'DB保存失敗：再保存してください':window.WARD_WEB_PENDING?'ローカルDBへ保存中':directory?'ローカルDBへ保存済み':savedRevision!==state.revision?'未保存：カードDBを保存してください':exported?'DBのダウンロード先を確認してください':'ファイル保存モード（自動保存なし）'):state.updatedAt?`ブラウザ保存 ${new Date(state.updatedAt).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}`:'初期データ';$('#undo').disabled=!undo.length;$('#storage-label').textContent=directory?`${directory.name} / DB・印刷用Excel`:'終了前にカードDBをファイル保存';}
+ function status(){ $('#save-status').textContent=blocked?'保存できません：DBを退避してください':window.WARD_WEB_MODE?(window.WARD_WEB_SAVE_ERROR?'DB保存失敗：再保存してください':window.WARD_WEB_PENDING?'ローカルDBへ保存中':window.WARD_WEB_BACKUP_ERROR?'作業DBは保存済み・副バックアップ失敗':directory?'ローカルDBへ保存済み':savedRevision!==state.revision?'未保存：カードDBを保存してください':exported?'DBのダウンロード先を確認してください':'ファイル保存モード（自動保存なし）'):state.updatedAt?`ブラウザ保存 ${new Date(state.updatedAt).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}`:'初期データ';$('#undo').disabled=!undo.length;$('#storage-label').textContent=directory?`${directory.name} / DB・印刷用Excel`:'終了前にカードDBをファイル保存';}
+ const dbBackup=window.WARD_DB_BACKUP;
+ const backupButton=$('#db-backup');
+ backupButton.hidden=!dbBackup;
+ if(dbBackup){
+  const updateBackupButton=()=>{backupButton.textContent=dbBackup.folder?'DB副バックアップ（'+dbBackup.folder.name+'）':'DB副バックアップを設定';};
+  dbBackup.ready.then(updateBackupButton);
+  backupButton.addEventListener('focus',updateBackupButton);
+ }
+ function showBackupSettings(){
+  const folder=dbBackup.folder;
+  const result=window.WARD_WEB_BACKUP_ERROR;
+  backupButton.textContent=folder?'DB副バックアップ（'+folder.name+'）':'DB副バックアップを設定';
+  message('カードDBの副バックアップ',
+   '<p>'+ (folder?'保存先 '+esc(folder.name):'保存先は未登録です。')+'</p>'+
+   '<p>作業用カードDBの保存時に、選んだフォルダへ日付付きの控えを追加します。</p>'+
+   (result?'<p role="alert">'+esc(result)+'</p>':''),
+   '<button id="pick-db-backup">フォルダを選ぶ</button>'+
+   (folder?'<button id="retry-db-backup">保存・再試行</button><button id="clear-db-backup">登録を解除</button>':'')+
+   '<button data-close="message-dialog">閉じる</button>');
+ }
  window.WARD_WEB_STATUS=status;
  function autosave(){if(!window.WARD_WEB_MODE||!directory)return;window.WARD_WEB_AUTOSAVE({...state,outputBaseline:snapshot}).then(status).catch(e=>{status();message('ローカルDBを保存できませんでした',`<p>${esc(e.message)}。カードDBをファイル保存してから作業を続けてください。</p>`);});}
  function commit(label,fn,refresh=true){
@@ -128,10 +148,20 @@
  }
  function staffPage(){return header('スタッフ一覧','職種内でドラッグして、排泄表のリスト順を変更できます。当日出勤者欄は手書きのままです。')+`<div class="staff-grid">${Object.entries({nurse:'看護',rehab:'リハ',care:'介護'}).map(([role,label])=>{const members=state.staff.filter(s=>s.active&&s.role===role);return `<section class="panel"><h2>${label} <span class="tag">${members.length}人</span></h2><div class="staff-list" data-drop="staff-${role}" data-end="${members.length}">${members.map((s,i)=>`<div class="sort-card staff-row" draggable="true" data-id="staff:${s.id}" data-group="staff-${role}" data-index="${i}"><span class="handle" aria-label="${esc(s.name)}の順番を変更">⠿</span><input aria-label="スタッフ名" value="${esc(s.name)}" data-staff="${s.id}"><button class="quiet" data-staff-remove="${s.id}" aria-label="${esc(s.name)}を名簿から外す">×</button></div>`).join('')}</div><button class="secondary full" data-staff-add="${role}">＋ スタッフを追加</button></section>`;}).join('')}</div>`;}
  const fileLabels={food:'食事量記入シート',map:'病棟マップ',laundry:'洗濯物確認表（入浴日）',bath:'入浴表',care:'排泄チェック表'};
- function exportProblems(bathSelected){
-  return C.problems(state,seed.beds).filter(issue=>issue.type!=='sheets'||bathSelected);
+ function mealChanges(){
+  return active().filter(p=>['A','B'].includes(p.meal)&&C.roomGroup(p)&&p.meal!==C.roomGroup(p)).sort(bedSort);
  }
- function exportPage(bathSelected=!!C.bathDay(outputDate)){
+ function bathReview(){
+  const people=active(),excluded=people.filter(p=>!p.bathEligible);
+  const slots=Object.keys(C.GROUPS).filter(k=>k.startsWith('bath-')).flatMap(k=>state.orders[k]);
+  const placed=people.filter(p=>p.bathEligible&&slots.filter(id=>id===p.id).length===1);
+  return `<p>入浴配置　${placed.length} / ${people.length} 人（入院中）</p>${excluded.length?`<div class="notice"><strong>入浴対象外の設定を確認してください（${excluded.length}人）</strong><p>このままでは入浴表に載りません。</p>${excluded.map(p=>`<button data-edit="${esc(p.id)}">${esc(p.bed+' '+p.name)} を確認</button>`).join('')}</div>`:''}`;
+ }
+ function exportProblems(bathSelected,foodSelected){
+  const changes=foodSelected?mealChanges():[];
+  return C.problems(state,seed.beds).filter(issue=>issue.type!=='sheets'||bathSelected).concat(changes.map(p=>({type:'meal',id:p.id,text:p.bed+' '+p.name+'　食事 '+p.meal+' → '+C.roomGroup(p)})));
+ }
+ function exportPage(bathSelected=!!C.bathDay(outputDate),foodSelected=true){
   if(!seed.templates)return header('いつものExcelへ反映','帳票の原本を選んでください。編集中のカードや配置はそのまま残ります。')+
    `<section class="panel"><h2>Excel原本を追加</h2>
     <p>次の5冊をまとめて選択してください。ここでは印刷用の書式として使います。</p>
@@ -139,7 +169,7 @@
     <label class="field">Excel原本 5ファイル<input type="file" id="attach-templates" multiple accept=".xlsx"></label>
     <p id="attach-status" class="form-error" role="status"></p>
     <button data-save-db>カードDBを保存</button></section>`;
-  const day=C.bathDay(outputDate),problems=exportProblems(bathSelected);return header('いつものExcelへ反映','原本の書式から作り直し、氏名・配置・個人特性を反映します。')+`<div class="export-grid"><section class="panel"><h2>出力する用紙</h2><label class="field">対象日（夜勤が明ける日）<input type="date" id="output-date" value="${outputDate}" required></label><div class="notice info"><p>${day?`${day==='mon'?'月木':'火金'}am・pm・洗濯表の3シートが入浴の印刷対象です。`:'この曜日の入浴印刷は未設定です。入浴の出力チェックは外しています。'}</p></div>${Object.entries(fileLabels).map(([k,label])=>`<div class="export-item"><label><input type="checkbox" data-export-key="${k}" ${k!=='bath'||day?'checked':''}>${label}</label><p>${{food:'印刷：談話・Ａ・Ｂ ／ 経管は確認用',map:'印刷：２階',laundry:'印刷：Ａグループ・Ｂグループ',bath:'午前・午後と洗濯表を同時更新（空白行を含め各枠22行まで）',care:'印刷：排泄ケアチェック ／ 当日出勤者は手書き'}[k]}</p></div>`).join('')}<div class="export-actions"><button id="preview-excel">選択した用紙をプレビュー</button><button class="primary" id="export-folder" ${problems.length||blocked?'disabled':''}>${directory?'保存フォルダへ出力':'フォルダを選んで出力'}</button><button id="export-zip" ${problems.length||blocked?'disabled':''}>ZIPでダウンロード</button><button id="compare-excel">既存Excelの変更を確認</button></div><div class="rule">初回は「印刷用Excel」フォルダへ出力します。元の5ファイルは変更しません。次回から同じ出力先を更新し、更新前のファイルを退避します。Excelを閉じてから実行してください。</div></section><div><section id="export-checks" class="panel"><h2>出力前のチェック <span class="tag ${problems.length?'amber':''}">${problems.length}件</span></h2>${problems.length?`<p class="subtle">漏れ・重複・未確認がある間は出力を止めます。</p><ul class="problem-list">${problems.map(p=>`<li>${esc(p.text)} ${p.type==='sheets'?'<button class="link-button" data-route="rooms">部屋で設定</button>':p.id?`<button class="link-button" data-edit="${p.id}">編集</button>`:''}</li>`).join('')}</ul><button data-route="review">取込内容を確認</button>`:'<p class="status-ok">✓ 配置漏れ・重複・未確認はありません。</p>'}</section><section class="panel"><h2>保存について</h2><p class="subtle">${directory?'変更は作業フォルダに自動保存します。':'ページを閉じる前に、カードDBをファイル保存してください。'}</p><button class="secondary" data-save-db>カードDBを保存</button><div class="rule">既存Excelの直接修正は、出力前に比較します。氏名などの差分を確認し、カードへ反映してから再出力できます。数式・書式は原本から復元されます。</div></section></div></div>`;}
+  const day=C.bathDay(outputDate),problems=exportProblems(bathSelected,foodSelected);return header('いつものExcelへ反映','原本の書式から作り直し、氏名・配置・個人特性を反映します。')+`<div class="export-grid"><section class="panel"><h2>出力する用紙</h2><label class="field">対象日（夜勤が明ける日）<input type="date" id="output-date" value="${outputDate}" required></label><div class="notice info"><p>${day?`${day==='mon'?'月木':'火金'}am・pm・洗濯表の3シートが入浴の印刷対象です。`:'この曜日の入浴印刷は未設定です。入浴の出力チェックは外しています。'}</p></div>${Object.entries(fileLabels).map(([k,label])=>`<div class="export-item"><label><input type="checkbox" data-export-key="${k}" ${k!=='bath'||day?'checked':''}>${label}</label><p>${{food:'印刷：談話・Ａ・Ｂ ／ 経管は確認用',map:'印刷：２階',laundry:'印刷：Ａグループ・Ｂグループ',bath:'午前・午後と洗濯表を同時更新（空白行を含め各枠22行まで）',care:'印刷：排泄ケアチェック ／ 当日出勤者は手書き'}[k]}</p></div>`).join('')}${destinationControls()}<div class="export-actions"><button id="preview-excel">全シートを確認</button><button id="preview-paper" class="primary">印刷プレビュー</button><button class="primary" id="export-folder" ${problems.length||blocked?'disabled':''}>${directory?'保存フォルダへ出力':'フォルダを選んで出力'}</button><button id="export-zip" ${problems.length||blocked?'disabled':''}>ZIPでダウンロード</button><button id="compare-excel">既存Excelの変更を確認</button></div><div class="rule">フォルダ出力では、上書きする各Excelを作業フォルダの「Excelバックアップ」に退避します。職員用も含めExcelを閉じてください。ZIPには追加の保存先は適用されません。</div></section><div><section id="export-checks" class="panel"><h2>出力前のチェック <span class="tag ${problems.length?'amber':''}">${problems.length}件</span></h2>${bathReview()}${problems.length?`<p class="subtle">漏れ・重複・未確認がある間は出力を止めます。</p>${problems.some(p=>p.type==='meal')?'<p>食事区分が部屋と異なります。Aは215〜222、Bは202〜213・223・225です。談話・経管・禁食は維持します。</p><button id="align-meals">食事のA・Bを部屋に合わせる</button>':''}<ul class="problem-list">${problems.map(p=>`<li>${esc(p.text)} ${p.type==='sheets'?'<button class="link-button" data-route="rooms">部屋で設定</button>':p.id?`<button class="link-button" data-edit="${p.id}">編集</button>`:''}</li>`).join('')}</ul><button data-route="review">取込内容を確認</button>`:'<p class="status-ok">✓ 配置漏れ・重複・未確認はありません。</p>'}</section><section class="panel"><h2>保存について</h2><p class="subtle">${directory?'変更は作業フォルダに自動保存します。':'ページを閉じる前に、カードDBをファイル保存してください。'}</p><button class="secondary" data-save-db>カードDBを保存</button><div class="rule">印刷用と職員用の管理対象セルは、前回出力と比較できます。原本は次回出力のベースです。職員用の手修正は自動で統合されません。</div></section></div></div>`;}
 
  const R=WardReports,now=new Date();
  let reportOptions={date:dateLocal(),year:now.getMonth()<3?now.getFullYear()-1:now.getFullYear(),startMonth:now.getMonth()>=9||now.getMonth()<3?10:4,referenceMonth:R.monthBefore(dateLocal())},reportKind='weight',reportDownload=null;
@@ -158,11 +188,55 @@
   reportDownload={bytes:R.workbook(sheets),name:`${{weight:'体重表',staff:'スタッフ別担当表',patient:'患者別担当表'}[reportKind]}_${reportKind==='weight'?reportOptions.year+'-'+reportOptions.startMonth+'_参照'+reportOptions.referenceMonth:reportOptions.date}.xlsx`};
   previewDialog('出力プレビュー',`<p class="report-help">${pending?'取込内容に未確認の情報があります。確認を完了するとExcelを保存できます。 ' : ''}${sheets.length}ページ。各シートをA4横1ページで印刷する設定です。</p><div class="report-preview">${R.reportHTML(sheets)}</div>`,`<button class="primary" id="download-report" ${pending?'disabled':''}>この内容をExcelで保存</button>`);
  }
- async function previewExcel(){
+ async function previewExcel(paper=false){
   if(busy)return;const keys=[...document.querySelectorAll('[data-export-key]:checked')].map(x=>x.dataset.exportKey);if(!keys.length)throw Error('プレビューする用紙を選んでください。');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(outputDate)||Number.isNaN(Date.parse(outputDate)))throw Error('対象日を選択してください。');
   busy=true;toast('プレビューを準備しています…');
-  try{if(window.WARD_WEB_REFRESH_TEMPLATES)await window.WARD_WEB_REFRESH_TEMPLATES();const current=C.copy(state);let body='';for(const key of keys){const result=await E.generate(key,current,seed,outputDate);body+=`<h3>${esc(fileLabels[key])}</h3>`+R.excelHTML(await E.read(result.bytes));}
+  try{if(window.WARD_WEB_REFRESH_TEMPLATES)await window.WARD_WEB_REFRESH_TEMPLATES();const current=C.copy(state),pages=[],date=outputDate;let body='';
+   for(const key of keys){
+    const result=await E.generate(key,current,seed,date);
+    if(paper){
+     const day=C.bathDay(date),prefix=day==='mon'?'月木':'火金';
+     const names={food:['談話','Ａ','Ｂ'],map:['２階'],laundry:['Ａグループ','Ｂグループ'],care:['排泄ケアチェック'],bath:day?[prefix+'am',prefix+'pm',prefix+'洗濯表']:[]};
+     const book=await E.read(result.bytes);
+     for(const name of names[key]){
+      const split=name.endsWith('洗濯表');
+      for(const part of split?[1,2]:[0]){
+       const html=R.excelHTML(book,{name,part});
+       if(!html)throw Error(name+' の印刷範囲を確認してください。');
+       pages.push({title:fileLabels[key]+' ／ '+name+(part===1?' 午前':part===2?' 午後':''),html});
+      }
+     }
+    }else body+=`<h3>${esc(fileLabels[key])}</h3>`+R.excelHTML(await E.read(result.bytes));}
+   if(paper){
+    if(!pages.length)throw Error('この日に印刷するシートがありません。');
+    const changes=keys.includes('food')?mealChanges():[];
+    const warnings=[keys.includes('bath')&&current.residents.some(p=>p.active&&!p.bathEligible)?'入浴対象外の設定がある人は掲載されません。':'',changes.length?'食事A・Bが部屋と異なります。修正前の表示です。'+changes.map(p=>p.bed+' '+p.meal+'→'+C.roomGroup(p)).join('、'):'',keys.includes('bath')&&C.pendingSheetRooms(current).length?'未確認のシーツ交換曜日は空欄です。':'',keys.includes('bath')&&!C.bathDay(date)?'入浴は印刷対象外です。':''].filter(Boolean);
+    previewDialog('印刷プレビュー　'+date,`<div class="paper-tools"><button id="paper-prev">前へ</button><select aria-label="印刷ページ" id="paper-index">${pages.map((p,i)=>'<option value="'+i+'">'+(i+1)+' / '+pages.length+'　'+esc(p.title)+'</option>').join('')}</select><button id="paper-next">次へ</button><button id="paper-zoom">幅に合わせる</button></div>
+    ${warnings.length?'<div class="paper-warning">'+esc(warnings.join(' '))+'</div>':''}
+    <div class="paper-view"></div><small class="report-help">印刷範囲からの概算です。入浴の洗濯表は午前・午後で分割。改ページ・折り返し・日付・図形・条件付き書式はExcelと異なる場合があります。</small>`);
+    const box=$('.paper-view'),select=$('#paper-index'),zoom=$('#paper-zoom');
+    let wide=false;
+    function fit(){
+     const sheet=box.firstElementChild,table=sheet.querySelector('table');
+     sheet.style.zoom=1;table.style.transform='';
+     const cs=getComputedStyle(sheet),w=sheet.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),h=sheet.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+     table.style.transform='scale('+Math.min(1,w/table.offsetWidth,h/table.offsetHeight)+')';
+     sheet.style.zoom=Math.max(.05,Math.min((box.clientWidth-28)/sheet.offsetWidth,wide?3:(box.clientHeight-28)/sheet.offsetHeight));
+    }
+    function show(i){
+     select.selectedIndex=i;box.innerHTML=pages[i].html;box.scrollTop=0;
+     $('#paper-prev').disabled=i===0;$('#paper-next').disabled=i===pages.length-1;fit();
+    }
+    select.onchange=()=>show(select.selectedIndex);
+    $('#paper-prev').onclick=()=>show(select.selectedIndex-1);
+    $('#paper-next').onclick=()=>show(select.selectedIndex+1);
+    zoom.onclick=()=>{wide=!wide;zoom.textContent=wide?'全体を表示':'幅に合わせる';fit();};
+    show(0);
+    const observer=new ResizeObserver(fit);observer.observe(box);
+    $('#report-dialog').addEventListener('close',()=>observer.disconnect(),{once:true});
+    return;
+   }
    previewDialog('Excel出力プレビュー',`<p class="report-help">${keys.includes('bath')&&C.pendingSheetRooms(current).length?'要確認の部屋はシーツ交換曜日が空欄です。 ':''}対象日 ${esc(outputDate)}　${keys.includes('bath')?'入浴は月木・火金とも表示します。 ':''}${keys.includes('food')?'経管は確認用です。 ':''}図形・条件付き書式・日付の書式・改ページはExcelで確認してください。</p><div class="report-preview">${body}</div>`);
   }finally{busy=false;status();}
  }
@@ -265,7 +339,11 @@
   if(existing){const incoming=C.validateImport(JSON.parse(await existing.text()));if(!confirm('このフォルダにカードDBがあります。現在のDBをバックアップして、このフォルダのDBを読み込みますか？'))return false;download('切替前カードDB.json',JSON.stringify(state,null,2),'application/json');directory=chosen;restoreState(incoming,'保存フォルダのDBを読込');}
   directory=chosen;status();toast('保存フォルダを接続しました。');return true;
  }
- async function saveDB(){const json=JSON.stringify({...state,outputBaseline:snapshot},null,2);if(window.WARD_WEB_MODE&&directory){await window.WARD_WEB_AUTOSAVE(JSON.parse(json));toast('カードDBをフォルダへ保存しました。');return;}if(directory){const old=await readOptional(directory,'カードDB.json');if(old){const backups=await directory.getDirectoryHandle('DBバックアップ',{create:true});await writeFile(backups,'カードDB_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',await old.arrayBuffer());}await writeFile(directory,'カードDB.json',json);toast('カードDBをフォルダへ保存しました。');}else{const name=window.WARD_WEB_START!=='existing'&&!exported?'カードDB.json':'カードDB_'+dateLocal()+'.json';download(name,json,'application/json');noteDownload();toast('ダウンロード先のJSONをご確認ください。');}}
+ async function saveDB(requestPermission=false){const json=JSON.stringify({...state,outputBaseline:snapshot},null,2);if(window.WARD_WEB_MODE&&directory){if(requestPermission&&dbBackup?.folder)await dbBackup.permit().catch(()=>{});
+   const current={...state,outputBaseline:snapshot};
+   await window.WARD_WEB_AUTOSAVE(current);
+   toast(window.WARD_WEB_BACKUP_ERROR||'カードDBをフォルダへ保存しました。');
+   return;}if(directory){const old=await readOptional(directory,'カードDB.json');if(old){const backups=await directory.getDirectoryHandle('DBバックアップ',{create:true});await writeFile(backups,'カードDB_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',await old.arrayBuffer());}await writeFile(directory,'カードDB.json',json);toast('カードDBをフォルダへ保存しました。');}else{const name=window.WARD_WEB_START!=='existing'&&!exported?'カードDB.json':'カードDB_'+dateLocal()+'.json';download(name,json,'application/json');noteDownload();toast('ダウンロード先のJSONをご確認ください。');}}
  function differences(key,w,baseline){
   const out=[],names=new Map();
   // A displayed name may identify more than one card, even across bath slots.
@@ -299,34 +377,194 @@
  let pendingDiff=null;
  const sheetDiff=d=>d.expected.binding?.field==='bath.sheets'||
   (d.key==='bath'&&/^(月木|火金)(am|pm)$/.test(d.sn)&&/^D(?:[3-9]|1\d|2[0-4])$/.test(d.ref));
- function showDiff(diffs,continuation){pendingDiff={diffs,continuation};message('Excel側の変更が見つかりました',`<p>前回出力後に変わった管理対象セルです。行の入れ替えや同姓同名で本人を特定できない場合は、個人カードで確認・修正してください。</p><div class="table-wrap"><table><thead><tr><th>場所</th><th>前回出力</th><th>現在のExcel</th><th>取り込み</th></tr></thead><tbody>${diffs.slice(0,200).map((d,i)=>{const p=d.expected.binding?byId(d.expected.binding.id):active().find(p=>p.name===d.expected.value);return `<tr><td>${esc(fileLabels[d.key])}<br>${esc(d.sn+'!'+d.ref)}</td><td class="diff-value old">${esc(d.expected.value)}</td><td class="diff-value new">${esc(d.actual.value)}${d.expected.formula!==undefined&&d.expected.formula!==d.actual.formula?'<br><small>数式にも変更あり</small>':''}</td><td>${sheetDiff(d)?'<button data-route="rooms" data-sheet-link>部屋で設定</button>':d.moved?'本人確認が必要':d.expected.binding&&!p?.active?'確認のみ':d.expected.binding?`<button data-import-diff="${i}">カードに反映</button>`:p?`<button data-edit="${p.id}">カードを編集</button>`:'確認のみ'}</td></tr>`;}).join('')}</tbody></table></div>${diffs.length>200?'<p>200件を超えています。元のExcelを確認してください。</p>':''}`,`${continuation?'<button class="primary" id="accept-overwrite">確認済み：カードDBから作り直す</button>':''}<button data-close="message-dialog">戻る</button>`);}
+ function showDiff(diffs,continuation,summary=''){pendingDiff={diffs,continuation};message('Excel側の変更が見つかりました',`${summary}<p>前回出力後に変わった管理対象セルです。行の入れ替えや同姓同名で本人を特定できない場合は、個人カードで確認・修正してください。</p><div class="table-wrap"><table><thead><tr><th>場所</th><th>前回出力</th><th>現在のExcel</th><th>取り込み</th></tr></thead><tbody>${diffs.slice(0,200).map((d,i)=>{const p=d.expected.binding?byId(d.expected.binding.id):active().find(p=>p.name===d.expected.value);return `<tr><td>${esc((d.destination?d.destination+' / ':'')+fileLabels[d.key])}<br>${esc(d.sn+'!'+d.ref)}</td><td class="diff-value old">${esc(d.expected.value)}</td><td class="diff-value new">${esc(d.actual.value)}${d.expected.formula!==undefined&&d.expected.formula!==d.actual.formula?'<br><small>数式にも変更あり</small>':''}</td><td>${sheetDiff(d)?'<button data-route="rooms" data-sheet-link>部屋で設定</button>':d.moved?'本人確認が必要':d.expected.binding&&!p?.active?'確認のみ':d.expected.binding?`<button data-import-diff="${i}">カードに反映</button>`:p?`<button data-edit="${p.id}">カードを編集</button>`:'確認のみ'}</td></tr>`;}).join('')}</tbody></table></div>${diffs.length>200?'<p>200件を超えています。元のExcelを確認してください。</p>':''}`,`${continuation?'<button class="primary" id="accept-overwrite">確認済み：カードDBから作り直す</button>':''}<button data-close="message-dialog">戻る</button>`);}
+ // Only directory handles are remembered, scoped to the last working folder.
+ const originals=window.WARD_WEB_ORIGINALS;
+ let staffDir=null,copyStaff=false,copyOriginals=false,rememberNote='';
+ const destinationStore=value=>window.WARD_FOLDER_STORE('last',value);
+ const sameFolder=async(a,b)=>!!a&&!!b&&(a===b||!!a.isSameEntry&&await a.isSameEntry(b));
+ function refreshExportChecks(){
+   const updated=document.createElement('div');
+   updated.innerHTML=exportPage($('[data-export-key="bath"]').checked,$('[data-export-key="food"]').checked);
+   $('#export-checks').replaceWith(updated.querySelector('#export-checks'));
+   for(const id of ['#export-folder','#export-zip'])$(id).disabled=updated.querySelector(id).disabled;
+ }
+ function destinationControls(){
+  if(!directory)return '';
+  return `<fieldset class="destinations"><legend>フォルダ出力の保存先</legend>
+   <p>印刷用Excel（毎回）</p>
+   <label><input id="copy-originals" type="checkbox" ${copyOriginals?'checked':''} ${originals?'':'disabled'}> Excel原本にも上書き　${originals?esc(originals.name):'原本フォルダの選択が必要です'}</label>
+   <label><input id="copy-staff" type="checkbox" ${copyStaff?'checked':''}> 職員用にも保存　${staffDir?esc(staffDir.name):'未選択'}</label>
+   <div><button id="pick-staff">${staffDir?'職員用フォルダを変更':'職員用フォルダを選ぶ'}</button>
+    ${staffDir?'<button id="forget-staff">登録を解除</button>':''}</div>
+   <small>${esc(rememberNote||'職員用の保存先をこのブラウザに記憶します。追加の保存先は起動ごとに選択してください。')}</small>
+  </fieldset>`;
+ }
+ function refreshDestinations(){
+  const el=$('.destinations');
+  if(el)el.outerHTML=destinationControls();
+ }
+ if(directory){
+  destinationStore().then(async saved=>{
+   if(saved&&await sameFolder(directory,saved.work)&&!staffDir){
+    staffDir=saved.staff;refreshDestinations();
+   }
+  }).catch(()=>{rememberNote='このブラウザでは保存先を記憶できません。';refreshDestinations();});
+ }
+ async function chooseStaff(clear=false){
+  if(busy)return;
+  const dir=clear?null:await showDirectoryPicker({mode:'readwrite',id:'ward-staff'});
+  await dbBackup?.ready;
+  if(dir&&(await sameFolder(dir,directory)||await sameFolder(dir,originals)))throw Error('作業用・原本とは別の職員用フォルダを選んでください。');
+  if(dir&&await window.WARD_FOLDERS_OVERLAP?.(dir,dbBackup?.folder))throw Error('DBの副バックアップとは別の職員用フォルダを選んでください。');
+  staffDir=dir;copyStaff=!!dir;
+  try{
+   await destinationStore(dir?{work:directory,staff:dir}:null);
+   rememberNote=dir?'保存先を記憶しました。次回は「職員用にも保存」にチェックしてください。':'保存先の登録を解除しました。';
+  }catch{rememberNote='保存先の記録を変更できませんでした。次回は保存先を確認してください。';}
+  refreshDestinations();
+ }
+ async function permit(dir){
+  if(!dir)throw Error('保存先を選択してください。');
+  const opts={mode:'readwrite'};
+  if(dir.queryPermission&&await dir.queryPermission(opts)!=='granted'&&await dir.requestPermission(opts)!=='granted')
+   throw Error('「'+dir.name+'」への書き込みが許可されませんでした。フォルダを選び直してください。');
+ }
+ const equalBytes=(a,b)=>a===b||!!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+ async function readBytes(dir,name){
+  const file=await readOptional(dir,name);
+  return file?new Uint8Array(await file.arrayBuffer()):null;
+ }
+ async function planOutputs(keys,staff,source){
+  await dbBackup?.ready;
+  if(staff&&await window.WARD_FOLDERS_OVERLAP?.(staff,dbBackup?.folder))throw Error('DBの副バックアップとは別の職員用フォルダを選んでください。');
+  const print=await directory.getDirectoryHandle('印刷用Excel',{create:true});
+  if(await sameFolder(print,originals))throw Error('印刷用Excelとは別の原本フォルダを選んでください。');
+  const targets=[{label:'印刷用Excel',dir:print}];
+  if(source)targets.push({label:'Excel原本',dir:source});
+  if(staff)targets.push({label:'職員用',dir:staff});
+  const diffs=[];
+  for(const target of targets){
+   const {dir,label}=target;
+   for(const prior of targets){
+    if(prior===target)break;
+    if(await sameFolder(dir,prior.dir))throw Error('保存先が重複しています。'+label+'と'+prior.label+'を別にしてください。');
+   }
+   if(staff&&dir===staff&&(await sameFolder(dir,originals)||await sameFolder(dir,directory)))
+    throw Error('職員用フォルダを選び直してください。');
+   target.before=new Map();
+   for(const key of keys){
+    const name=seed.meta[key].filename,bytes=await readBytes(dir,name);
+    if(source&&dir===source&&!equalBytes(bytes,E.bytes64(seed.templates[key])))throw Error('原本が変更されました。再度確認してください。');
+    target.before.set(name,bytes);
+    if(!bytes||dir===source)continue;
+    if(dir===staff&&!equalBytes(bytes,targets[0].before.get(name)))target.different=(target.different||[]).concat(name);
+    if(dir===staff&&equalBytes(bytes,targets[0].before.get(name)))continue;
+    if(snapshot[key]){
+     const edits=differences(key,await E.read(bytes),snapshot[key]);
+     for(const d of edits)diffs.push({...d,destination:label});
+    }else diffs.push({key,destination:label,sn:'前回出力の記録なし',ref:'ファイル全体',expected:{value:'比較履歴なし'},actual:{value:'既存ファイルを退避して作り直します'}});
+   }
+  }
+  return {targets,diffs};
+ }
+ async function saveOutputs(targets,files){
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomUUID().slice(0,8);
+  const progress=targets.map(t=>t.label+' 未更新');
+  let action='バックアップ',started=false;
+  const unchanged=async(t,name,old)=>{
+   if(!equalBytes(old,await readBytes(t.dir,name)))throw Error('確認後にファイルが変わりました。再度確認してください。');
+  };
+  try{
+   const root=await directory.getDirectoryHandle('Excelバックアップ',{create:true});
+   for(const t of targets){
+    if(await sameFolder(root,t.dir)||(root.resolve&&await root.resolve(t.dir)!==null))throw Error('Excelバックアップ内は出力先に指定できません。');
+   }
+   const run=await root.getDirectoryHandle(stamp,{create:true});
+   for(const t of targets){
+    const backup=targets.length===1?run:await run.getDirectoryHandle(t.label,{create:true});
+    for(const [name,old] of t.before){
+     if(!old)continue;
+     action=t.label+'の退避（'+name+'）';
+     await writeFile(backup,name,old);
+     if(!equalBytes(old,await readBytes(backup,name)))throw Error('バックアップの照合に失敗しました。');
+    }
+   }
+   for(const t of targets)for(const [name,old] of t.before){
+    action=t.label+'の再確認（'+name+'）';await unchanged(t,name,old);
+   }
+   for(const [i,t] of targets.entries()){
+    let done=0;
+    for(const [name,old] of t.before){
+     action=t.label+'の更新（'+name+'）';
+     await unchanged(t,name,old);
+     started=true;
+     await writeFile(t.dir,name,files.get(name));
+     progress[i]=t.label+' '+(++done)+'/'+t.before.size+'冊';
+    }
+   }
+   action='印刷案内の更新';
+   await writeFile(targets[0].dir,'印刷するシート.txt',files.get('印刷するシート.txt'));
+   return progress.join(' ／ ');
+  }catch(e){
+   throw Error(action+'で停止しました。'+(started?progress.join(' ／ ')+'。控えは Excelバックアップ / '+stamp:'出力先は更新していません。')+'　'+e.message);
+  }
+ }
+
  async function exportFiles(toFolder){
-  if(exportProblems($('[data-export-key="bath"]').checked).length)throw Error('出力前の確認を完了してください。');if(!/^\d{4}-\d{2}-\d{2}$/.test(outputDate)||Number.isNaN(Date.parse(outputDate)))throw Error('対象日を選択してください。');
-  if(window.WARD_WEB_REFRESH_TEMPLATES)await window.WARD_WEB_REFRESH_TEMPLATES();
+  if(exportProblems($('[data-export-key="bath"]').checked,$('[data-export-key="food"]').checked).length)throw Error('出力前の確認を完了してください。');if(!/^\d{4}-\d{2}-\d{2}$/.test(outputDate)||Number.isNaN(Date.parse(outputDate)))throw Error('対象日を選択してください。');
+  if(busy)return;
   const keys=[...document.querySelectorAll('[data-export-key]:checked')].map(x=>x.dataset.exportKey);if(!keys.length)throw Error('出力する用紙を選んでください。');
   if(toFolder&&!directory){if(window.WARD_WEB_MODE)throw Error('フォルダ保存にはページを開き直し、最初に作業フォルダを選んでください。');if(!await connect())return;render();return toast('フォルダを接続しました。内容を確認して、もう一度出力してください。');}
-  let outDir=null;const existingFiles=new Map();if(toFolder){outDir=await directory.getDirectoryHandle('印刷用Excel',{create:true});let diffs=[];for(const key of keys){const f=await readOptional(outDir,seed.meta[key].filename);if(f){existingFiles.set(key,new Uint8Array(await f.arrayBuffer()));if(snapshot[key])diffs.push(...differences(key,await E.read(existingFiles.get(key)),snapshot[key]));else diffs.push({key,sn:'前回出力の記録なし',ref:'ファイル全体',expected:{value:'比較履歴なし'},actual:{value:'既存ファイルを退避して作り直します'}});}}
-   if(diffs.length){showDiff(diffs,()=>performExport(keys,outDir,existingFiles));return;}
-  }
-  await performExport(keys,outDir,existingFiles);
- }
- async function performExport(keys,outDir,existingFiles){
-  if(exportProblems(keys.includes('bath')).length)throw Error('カードの確認を完了してから再出力してください。');busy=true;toast('Excelを準備しています…');
+  const staff=toFolder&&copyStaff?staffDir:null,source=toFolder&&copyOriginals?originals:null,date=outputDate;
+  let plan=null;
+  busy=true;
   try{
-   const files=new Map(),newSnap={};for(const key of keys){const result=await E.generate(key,state,seed,outputDate);files.set(seed.meta[key].filename,result.bytes);newSnap[key]=result.snapshot;}
-   files.set('印刷するシート.txt',new TextEncoder().encode(`対象日：${outputDate}\r\n食事：談話・Ａ・Ｂ\r\n病棟マップ：２階\r\n洗濯物確認表：Ａグループ・Ｂグループ\r\n排泄：排泄ケアチェック\r\n入浴：${C.bathDay(outputDate)==='mon'?'月木am・月木pm・月木洗濯表':C.bathDay(outputDate)==='tue'?'火金am・火金pm・火金洗濯表':'この曜日の印刷設定なし'}\r\n出力したExcelはこのフォルダから印刷してください。`));
-   if(outDir){const backup=await directory.getDirectoryHandle('Excelバックアップ',{create:true}),stamp=new Date().toISOString().replace(/[:.]/g,'-');const run=await backup.getDirectoryHandle(stamp,{create:true});for(const [key,bytes] of existingFiles)await writeFile(run,seed.meta[key].filename,bytes);
-    // Every old file is backed up before any replacement begins.
-    for(const [name,bytes] of files)await writeFile(outDir,name,bytes);snapshot={...snapshot,...newSnap};storage.setItem(SNAP,JSON.stringify(snapshot));await saveDB();
-   }else{files.set('カードDB.json',new TextEncoder().encode(JSON.stringify({...state,outputBaseline:{...snapshot,...newSnap}},null,2)));download(`2階印刷用紙_${outputDate}.zip`,E.zip(files),'application/zip');}
-   snapshot={...snapshot,...newSnap};storage.setItem(SNAP,JSON.stringify(snapshot));if(!directory)noteDownload();toast(outDir?'印刷用Excelを更新しました。':'ExcelとカードDBをZIPで出力しました。');
-  }catch(e){throw Error('出力できませんでした。Excelを閉じ、保存先を確認してください。途中まで出力された可能性があります。更新前のファイルはExcelバックアップに残します。詳細：'+e.message);}
-  finally{busy=false;status();}
+   if(staff)await permit(staff);
+   if(source)await permit(source);
+   if(window.WARD_WEB_REFRESH_TEMPLATES)await window.WARD_WEB_REFRESH_TEMPLATES();
+   if(toFolder)plan=await planOutputs(keys,staff,source);
+  }finally{busy=false;}
+  if(plan&&(plan.diffs.length||plan.targets.length>1)){
+   const {targets,diffs}=plan;
+   const summary='<p>各保存先に '+keys.length+' 冊を出力します。'+esc(keys.map(k=>seed.meta[k].filename).join('、'))+'</p><p>上書き前に保存先ごとにバックアップします。</p><ul>'+targets.map(t=>'<li>'+t.label+'（'+esc(t.dir.name)+'）上書き '+[...t.before.values()].filter(Boolean).length+' 冊'+(t.different?'<br><strong>印刷用と異なる職員用ファイルがあります。手書き・独自編集も上書きされます。'+esc(t.different.join('、'))+'</strong>':'')+'</li>').join('')+'</ul>';
+   const continuation=()=>performExport(keys,targets,date);
+   if(diffs.length)showDiff(diffs,continuation,summary);
+   else{
+    pendingDiff={diffs,continuation};
+    message('保存先の確認',summary,'<button class="primary" id="accept-overwrite">バックアップして出力</button><button data-close="message-dialog">戻る</button>');
+   }
+   return;
+  }
+  await performExport(keys,plan?.targets,date);
+ }
+ async function performExport(keys,targets,date){
+  if(busy)return;
+  if(exportProblems(keys.includes('bath'),keys.includes('food')).length)throw Error('カードの確認を完了してから再出力してください。');busy=true;toast('Excelを準備しています…');
+  try{
+   const files=new Map(),newSnap={};for(const key of keys){const result=await E.generate(key,state,seed,date);files.set(seed.meta[key].filename,result.bytes);newSnap[key]=result.snapshot;}
+   files.set('印刷するシート.txt',new TextEncoder().encode(`対象日：${date}\r\n食事：談話・Ａ・Ｂ\r\n病棟マップ：２階\r\n洗濯物確認表：Ａグループ・Ｂグループ\r\n排泄：排泄ケアチェック\r\n入浴：${C.bathDay(date)==='mon'?'月木am・月木pm・月木洗濯表':C.bathDay(date)==='tue'?'火金am・火金pm・火金洗濯表':'この曜日の印刷設定なし'}\r\n出力したExcelはこのフォルダから印刷してください。`));
+   if(targets){
+    const result=await saveOutputs(targets,files);
+    snapshot={...snapshot,...newSnap};storage.setItem(SNAP,JSON.stringify(snapshot));
+    try{await saveDB();}catch(e){throw Error('Excelは更新済みです。カードDBの保存に失敗しました。'+e.message);}
+    if(targets.length>1)message('出力完了','<p>'+esc(result)+'</p>');
+    else toast('印刷用Excelを更新しました。');
+    return;
+   }
+   files.set('カードDB.json',new TextEncoder().encode(JSON.stringify({...state,outputBaseline:{...snapshot,...newSnap}},null,2)));download(`2階印刷用紙_${date}.zip`,E.zip(files),'application/zip');
+   snapshot={...snapshot,...newSnap};storage.setItem(SNAP,JSON.stringify(snapshot));if(!directory)noteDownload();toast('ExcelとカードDBをZIPで出力しました。');
+  }finally{busy=false;status();}
  }
  function move(id,to,index){if(id.startsWith('staff:')){const staff=state.staff.find(s=>s.id===id.slice(6));commit(`${staff?.name||'スタッフ'}の順番を変更`,()=>C.moveStaff(state,id.slice(6),to.slice(6),index));}else commit(`${byId(id)?.name||'空白行'}の配置を変更`,()=>C.move(state,id,to,index));}
  document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{
   if(b.id==='preview-report'){previewReport();return;}
   if(b.id==='download-report'){if(state.issues.some(q=>!q.resolved))throw Error('取込内容の確認を完了してください。');if(reportDownload)download(reportDownload.name,reportDownload.bytes,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');return;}
+  if(b.id==='align-meals'){
+   commit('食事のA・Bを部屋に合わせました',()=>{for(const p of mealChanges())p.meal=C.roomGroup(p);},false);
+   refreshExportChecks();toast('食事区分を更新しました。');return;
+  }
+  if(b.id==='preview-paper'){await previewExcel(true);return;}
   if(b.id==='preview-excel'){await previewExcel();return;}
   if(b.dataset.route){if(b.hasAttribute('data-sheet-link'))$('#message-dialog').close();location.hash=b.dataset.route;return;}
   if(b.dataset.edit){openPerson(b.dataset.edit);return;}
@@ -372,13 +610,24 @@
    render();autosave();toast('ひとつ前の状態に戻しました。');return;
   }
   if(b.id==='connect'){if(window.WARD_WEB_MODE){if(confirm('作業フォルダを選び直すために画面を開き直しますか？ 保存状態を確認してから続けてください。'))location.reload();}else await connect();}
-  if(b.id==='db-save'||b.hasAttribute('data-save-db'))await saveDB();
+  if(b.id==='db-backup'&&dbBackup){await dbBackup.ready;showBackupSettings();return;}
+  if(b.id==='pick-db-backup'){
+   const dir=await showDirectoryPicker({mode:'readwrite',id:'ward-db-backup'});
+   await dbBackup.set(dir,[originals,staffDir]);
+   await saveDB();showBackupSettings();return;
+  }
+  if(b.id==='clear-db-backup'){await dbBackup.set(null,[]);showBackupSettings();return;}
+  if(b.id==='retry-db-backup'){await saveDB(true);showBackupSettings();return;}
+  if(b.id==='db-save'||b.hasAttribute('data-save-db'))await saveDB(true);
   if(b.id==='db-load')$('#db-file').click();
+  if(b.id==='pick-staff'||b.id==='forget-staff'){await chooseStaff(b.id==='forget-staff');return;}
   if(b.id==='export-folder')await exportFiles(true);
   if(b.id==='export-zip')await exportFiles(false);
   if(b.id==='compare-excel')$('#excel-file').click();
  }catch(err){if(err.name!=='AbortError')message('操作を完了できませんでした',`<p>${esc(err.message)}</p>`);}});
  document.addEventListener('change',async e=>{const t=e.target;try{
+  if(t.id==='copy-originals'){copyOriginals=t.checked;return;}
+  if(t.id==='copy-staff'){if(t.checked&&!staffDir){try{await chooseStaff();}catch(e){if(e.name!=='AbortError')toast(e.message);}finally{refreshDestinations();}}else copyStaff=t.checked;return;}
   if(t.dataset.sheetRoom){
    const n=t.dataset.sheetRoom;
    if(!seed.beds.some(b=>b.startsWith(n+'-'))||!C.sheetDays.includes(t.value))throw Error('部屋と曜日を確認してください。');
@@ -401,12 +650,7 @@
   if(t.id==='theme-select'){commit('カラーパレットを変更',()=>{state.settings=state.settings||{};state.settings.themeId=t.value;});applyTheme(t.value);}
   if(t.id==='filter'){filter=t.value;render();}
   if(t.dataset.move&&t.value)move(t.dataset.move,t.value,(state.orders[t.value]||[]).length);
-  if(t.dataset.exportKey==='bath'){
-   const updated=document.createElement('div');
-   updated.innerHTML=exportPage(t.checked);
-   $('#export-checks').replaceWith(updated.querySelector('#export-checks'));
-   for(const id of ['#export-folder','#export-zip'])$(id).disabled=updated.querySelector(id).disabled;
-  }
+  if(['food','bath'].includes(t.dataset.exportKey))refreshExportChecks();
   if(t.id==='output-date'){outputDate=t.value;render();}
   if(t.dataset.staff){const s=state.staff.find(s=>s.id===t.dataset.staff),old=s.name,n=t.value.trim();if(!n)throw Error('氏名を入力してください。');commit('スタッフ名を更新',()=>{s.name=n;for(const p of state.residents)if(p.assigned[s.role]===old)p.assigned[s.role]=n;});}
  }catch(err){toast(err.message);render();}});

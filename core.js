@@ -81,6 +81,10 @@
     if(!plans.length)return;
     const moving=new Set(plans.map(plan=>plan.id));
     const byId=new Map(s.residents.map(p=>[p.id,p]));
+    for(const plan of plans){
+      const person=byId.get(plan.id),side=roomGroup(person);
+      if(side&&['A','B'].includes(person.meal))person.meal=side;
+    }
     const orders={...s.orders};
     for(const key of bathKeys){
       const original=orders[key],rows=[];

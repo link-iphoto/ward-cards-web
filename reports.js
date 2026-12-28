@@ -57,16 +57,29 @@
  function reportHTML(sheets){return sheets.map((s,i)=>`<section class="report-paper"><div class="report-page-number">${i+1} / ${sheets.length}</div><h2>${esc(s.title)}</h2><p>${esc(s.subtitle)}</p><table><colgroup>${previewColumns(s.widths)}</colgroup><thead><tr>${s.headers.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(v=>`<td>${esc(typeof v==='number'?v.toFixed(2):v)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`).join('');}
  // Read the generated OOXML, including merged cells, column widths and cached values.
  // Excel-specific drawing objects and conditional formatting are outside this preview.
- function excelHTML(w){
+ function excelHTML(w,paper){
   const parse=xml=>new DOMParser().parseFromString(xml,'application/xml');
   const styles=parse(w.text('xl/styles.xml')),fonts=[...styles.querySelectorAll('fonts > font')],fills=[...styles.querySelectorAll('fills > fill')],xfs=[...styles.querySelectorAll('cellXfs > xf')];
   const rgb=e=>{const value=e?.getAttribute('rgb');return /^[0-9A-Fa-f]{8}$/.test(value||'')?'#'+value.slice(2):'';};
   const css=style=>{const xf=xfs[style],font=fonts[Number(xf?.getAttribute('fontId')||0)],fill=fills[Number(xf?.getAttribute('fillId')||0)],align=xf?.querySelector('alignment');return `font-size:${Number(font?.querySelector('sz')?.getAttribute('val')||11)}pt;${font?.querySelector('b')?'font-weight:bold;':''}${rgb(font?.querySelector('color'))?'color:'+rgb(font.querySelector('color'))+';':''}${rgb(fill?.querySelector('fgColor'))?'background:'+rgb(fill.querySelector('fgColor'))+';':''}text-align:${['center','right','left'].includes(align?.getAttribute('horizontal'))?align.getAttribute('horizontal'):'left'};`;};
+  const borders=[...styles.querySelectorAll('borders > border')];
+  const printStyle=style=>{
+   const xf=xfs[style],border=borders[Number(xf?.getAttribute('borderId')||0)],align=xf?.querySelector('alignment');
+   const color=fonts[Number(xf?.getAttribute('fontId')||0)]?.querySelector('color');
+   return (color?.getAttribute('theme')==='0'&&color.hasAttribute('tint')?'color:#808080;':'')+
+    (align?.getAttribute('wrapText')==='1'?'white-space:pre-wrap;overflow-wrap:anywhere;':'')+
+    ['top','right','bottom','left'].map(side=>{
+     const style=border?.querySelector(side)?.getAttribute('style');
+     if(!style||style==='none')return '';
+     const line=style==='double'?'3px double':/dash/i.test(style)?'1px dashed':style==='dotted'?'1px dotted':/medium|thick/i.test(style)?'2px solid':'1px solid';
+     return 'border-'+side+':'+line+' #222;';
+    }).join('');
+  };
   const names=parse(w.text('xl/workbook.xml')),areas=new Map();
   for(const e of names.querySelectorAll('definedName[name="_xlnm.Print_Area"]'))areas.set(Number(e.getAttribute('localSheetId')),e.textContent);
   return Object.entries(w.sheets).map(([name,s],index)=>{
-   if(!areas.has(index))return '';const doc=parse(s.xml),area=areas.get(index).match(/\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)/);if(!area)return '';
-   const [,a,b,c,d]=area,startCol=num(a),endCol=num(c),startRow=Number(b),endRow=Number(d);if(endCol>100||endRow>500)throw Error('プレビュー範囲が大きすぎます。');
+   if((paper&&paper.name!==name)||!areas.has(index))return '';const doc=parse(s.xml),area=areas.get(index).match(/\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)/);if(!area)return '';
+   const [,a,b,c,d]=area,startCol=num(a),endCol=num(c),startRow=paper?.part===2?31:Number(b),endRow=paper?.part===1?30:Number(d);if(endCol>100||endRow>500)throw Error('プレビュー範囲が大きすぎます。');
    const merges=new Map(),covered=new Set();for(const e of doc.querySelectorAll('mergeCell')){const [from,to]=e.getAttribute('ref').split(':'),fc=num(from.match(/[A-Z]+/)[0]),fr=Number(from.match(/\d+/)[0]),tc=num(to.match(/[A-Z]+/)[0]),tr=Number(to.match(/\d+/)[0]);merges.set(from,{cols:tc-fc+1,rows:tr-fr+1});for(let r=fr;r<=tr;r++)for(let c=fc;c<=tc;c++)if(r!==fr||c!==fc)covered.add(col(c)+r);}
    const hidden=new Set(),widths={};for(const e of doc.querySelectorAll('cols > col'))for(let c=Number(e.getAttribute('min'));c<=Number(e.getAttribute('max'));c++){if(e.getAttribute('hidden')==='1')hidden.add(c);widths[c]=Number(e.getAttribute('width')||10);}
    const rowInfo=new Map([...doc.querySelectorAll('sheetData > row')].map(e=>[Number(e.getAttribute('r')),e]));
@@ -74,8 +87,16 @@
    const visible=[];
    for(let c=startCol;c<=endCol;c++)if(!hidden.has(c))visible.push(widths[c]||10);
    let html=`<section class="report-paper"><h2>${esc(name)}</h2><table class="excel-preview" aria-label="${esc(name)}"><colgroup>${previewColumns(visible)}</colgroup><tbody>`;
-   for(let r=startRow;r<=endRow;r++){const info=rowInfo.get(r);if(info?.getAttribute('hidden')==='1')continue;html+=`<tr style="height:${Number(info?.getAttribute('ht')||20)}pt">`;for(let c=startCol;c<=endCol;c++){const ref=col(c)+r;if(hidden.has(c)||covered.has(ref))continue;const v=s.cells[ref]||{value:'',style:0},m=merges.get(ref);let value=v.value;const fmt=Number(xfs[v.style]?.getAttribute('numFmtId')||0);if(typeof value==='number'&&[14,15,16,17,22].includes(fmt)){const date=new Date(Date.UTC(1899,11,30)+value*86400000);value=`${date.getUTCMonth()+1}/${date.getUTCDate()}`;}
-    html+=`<td ${m?`colspan="${m.cols}" rowspan="${m.rows}"`:''} style="${css(v.style)}">${esc(value)}</td>`;}html+='</tr>';}
+   if(paper){
+    const setup=doc.querySelector('pageSetup'),margin=doc.querySelector('pageMargins');
+    let [width,height]=({1:[816,1056],5:[816,1344],8:[1123,1587],9:[794,1123],11:[559,794],12:[971,1376],13:[688,971]})[Number(setup?.getAttribute('paperSize'))]||[794,1123];
+    if(setup?.getAttribute('orientation')==='landscape')[width,height]=[height,width];
+    const pad=['top','right','bottom','left'].map(k=>96*Number(margin?.getAttribute(k)??0.5)+'px').join(' ');
+    const natural=visible.reduce((sum,v)=>sum+Math.round(v*7),0);
+    html=`<section class="print-sheet" style="width:${width}px;height:${height}px;padding:${pad}"><table aria-label="${esc(name)}" style="width:${natural}px"><colgroup>${previewColumns(visible)}</colgroup><tbody>`;
+   }
+   for(let r=startRow;r<=endRow;r++){const info=rowInfo.get(r);if(info?.getAttribute('hidden')==='1')continue;html+=`<tr style="height:${Number(info?.getAttribute('ht')||(paper?doc.querySelector('sheetFormatPr')?.getAttribute('defaultRowHeight')||15:20))}pt">`;for(let c=startCol;c<=endCol;c++){const ref=col(c)+r;if(hidden.has(c)||covered.has(ref))continue;const v=s.cells[ref]||{value:'',style:0},m=merges.get(ref);let value=v.value;const fmt=Number(xfs[v.style]?.getAttribute('numFmtId')||0);if(typeof value==='number'&&[14,15,16,17,22].includes(fmt)){const date=new Date(Date.UTC(1899,11,30)+value*86400000);value=`${date.getUTCMonth()+1}/${date.getUTCDate()}`;}
+    html+=`<td ${m?`colspan="${m.cols}" rowspan="${m.rows}"`:''} style="${css(v.style)}${paper?printStyle(v.style):""}">${esc(value)}</td>`;}html+='</tr>';}
    return html+'</tbody></table></section>';
   }).join('');
  }

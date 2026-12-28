@@ -14,6 +14,10 @@
   </div>
   <div class="web-step" id="web-data-step">
    <h2>カードDB</h2>
+   <div id="web-recent" hidden>
+    <button id="web-reopen">前回の作業フォルダを開く</button>
+    <button id="web-forget">起動時の候補から削除</button>
+   </div>
    <p>「カードDB.json」が入った作業フォルダか、保存済みのJSONファイルを選んでください。</p>
    <button id="web-data-folder">作業フォルダを選ぶ</button>
    <label class="web-file">またはJSONファイルを選ぶ <input id="web-data-file" type="file" accept=".json,application/json"></label>
@@ -29,6 +33,10 @@
    <button id="web-template-folder">Excel原本フォルダを選ぶ</button>
    <label class="web-file">またはExcel 5ファイルを選ぶ <input id="web-template-files" type="file" accept=".xlsx" multiple></label>
    <small id="web-template-name">未選択</small>
+   <details><summary>食事表のファイル名を変更</summary>
+    <label class="field">食事表のファイル名 <input type="text" id="web-food-name" maxlength="200"></label>
+    <small>原本と出力に使うファイル名を指定します。</small>
+   </details>
   </div>
   <p id="web-status" role="status"></p>
   <button id="web-launch" class="primary" disabled>台帳を開く</button>
@@ -49,7 +57,7 @@
   <button id="web-import-confirm" class="primary">この内容で台帳を作る</button>
  </div>
 </dialog>
-<div id="web-app" hidden><div class="shell"><aside class="sidebar"><a class="brand" href="#cards"><span class="brandmark">2F</span><span>カード台帳<small>名簿をひとつに。用紙はいつもどおり。</small></span></a><nav id="nav" aria-label="メインメニュー"></nav><div class="sidebar-bottom"><span class="local-dot"></span> このPCで管理<span id="storage-label">ブラウザ内に保存</span><button id="connect" class="secondary full">保存フォルダを選ぶ</button><button id="db-save" class="quiet full">カードDBをファイル保存</button><button id="db-load" class="quiet full">カードDBを読み込む</button></div></aside>
+<div id="web-app" hidden><div class="shell"><aside class="sidebar"><a class="brand" href="#cards"><span class="brandmark">2F</span><span>カード台帳<small>名簿をひとつに。用紙はいつもどおり。</small></span></a><nav id="nav" aria-label="メインメニュー"></nav><div class="sidebar-bottom"><span class="local-dot"></span> このPCで管理<span id="storage-label">ブラウザ内に保存</span><button id="connect" class="secondary full">保存フォルダを選ぶ</button><button id="db-save" class="quiet full">カードDBをファイル保存</button><button id="db-backup" class="quiet full" hidden>DB副バックアップを設定</button><button id="db-load" class="quiet full">カードDBを読み込む</button></div></aside>
 <div class="workspace"><header class="topbar"><span id="breadcrumb">患者 / 個人カード</span><div class="top-actions"><label class="theme-control">配色<select id="theme-select" aria-label="カラーパレット"></select></label><span id="save-status" role="status">読み込み中</span><button id="undo" class="quiet" disabled>↶ 元に戻す</button><button id="new-person" class="primary">＋ 患者を追加</button></div></header><main id="main"></main></div></div></div>
 <dialog id="person-dialog" aria-labelledby="person-title"></dialog><dialog id="message-dialog" aria-labelledby="message-title"></dialog><div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="db-file" accept=".json" hidden><input type="file" id="excel-file" accept=".xlsx" multiple hidden>

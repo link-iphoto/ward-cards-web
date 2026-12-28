@@ -14,3 +14,13 @@
 .report-paper tbody tr:last-child td{border-bottom:1px solid #555}
 .report-paper .excel-preview tbody tr:last-child td{border-bottom:1px solid #bbb}
 @media(max-height:450px){.report-dialog .dialog-body{overflow:auto}.report-preview{min-height:160px}}
+.destinations{display:grid;gap:10px;margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.destinations legend{font-weight:700;padding:0 6px}
+.destinations small{color:var(--muted)}
+.paper-tools{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:8px 0}
+.paper-tools select{max-width:100%}
+.paper-warning{max-height:12vh;overflow:auto;background:#fff0c8;color:#684000;padding:6px 12px}
+.paper-view{background:#c5cacf;overflow:auto;height:70vh;min-height:120px;padding:12px}
+.print-sheet{margin:auto;background:white;color:#111;box-sizing:border-box;overflow:hidden;box-shadow:0 2px 6px #0003}
+.print-sheet table{border-collapse:collapse;table-layout:fixed;transform-origin:top left;min-width:0;font-family:"Yu Gothic",sans-serif}
+.print-sheet table td{height:auto;line-height:1.1;padding:0 2px;border:0;white-space:pre;overflow:hidden;background:white;color:#111;vertical-align:middle}
