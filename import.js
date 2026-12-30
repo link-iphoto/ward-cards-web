@@ -194,13 +194,18 @@
   for(const [key,sn] of [['A','Ａグループ'],['B','Ｂグループ']]){
    const sheet=cells('laundry',sn);
    const expected=residents.filter(p=>C.roomGroup(p)===key).sort((a,b)=>a.bed.localeCompare(b.bed,undefined,{numeric:true}));
+   const fixed=config.beds.filter(b=>C.roomGroup({bed:b})===key).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(b=>byBed.get(b));
+   const rows=[];
    for(let i=0;i<30;i++){
     const name=text(sheet,'B'+(i+5));
     if(!name)continue;
-    const location='洗濯 '+key+'組 B'+(i+5);
-    const p=match(name,location);
-    if(p&&p!==expected[i])check(p,location+' とベッド順が不一致');
+    const location='洗濯 '+key+'組 B'+(i+5),p=match(name,location);
+    if(p)rows.push({p,i,location});
    }
+   // Accept both older compact sheets and the fixed-bed export with vacant rows.
+   const matches=layout=>rows.filter(({p,i})=>p===layout[i]).length;
+   const layout=matches(fixed)>=matches(expected)?fixed:expected;
+   for(const {p,i,location} of rows)if(p!==layout[i])check(p,location+' とベッド順が不一致');
   }
   for(const [p,reasons] of checks){
    issues.push({id:'q-'+id(),kind:'check',residentId:p.id,text:p.bed+' の設定を確認してください。',source:[...reasons].join(' ／ ')});
