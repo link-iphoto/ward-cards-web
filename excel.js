@@ -200,7 +200,7 @@
     for(let i=0;i<22;i++){
      const p=arr[i],r=i+3,b=p?.bath||{},room=p?Number(p.bed.split('-')[0]):'',previous=arr[i-1],same=previous&&room===Number(previous.bed.split('-')[0]);
      put(sn,'M'+r,room);put(sn,'A'+r,room&&!same?room:'',`IF(M${r}="","",IF(M${r}=M${r-1},"",M${r}))`);
-     const short=v=>v==='ストレッチャー'?'スト':v==='車椅子'?'車':v||'';
+     const short=v=>v==='ストレッチャー'?'スト':v==='車椅子'?'車':v==='歩行器歩行'?'歩行器':v==='杖歩行'?'杖':v||'';
      for(const [col,val] of Object.entries({B:p?.name||'',D:WardCore.sheetDay(state,p),E:b.kind||'',F:'',G:'',H:short(b.outbound),I:short(b.change),J:short(b.inbound)}))put(sn,col+r,val);
      for(const [col,field] of Object.entries({B:'name',E:'bath.kind',H:'bath.outbound',I:'bath.change',J:'bath.inbound'}))bind(sn,col+r,p,field);
      put(sn,'C'+r,p?'様':'',`IF(B${r}="","","様")`);

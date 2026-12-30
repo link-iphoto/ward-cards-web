@@ -13,7 +13,7 @@
  // Normalization is for detecting ambiguous spellings only. Assignment always
  // requires the unmodified (trimmed) name to match as well.
  const nameKey=name=>name.normalize('NFKC').replace(/\s/g,'');
- const expand=v=>v==='スト'?'ストレッチャー':v==='車'?'車椅子':v;
+ const expand=v=>v==='スト'?'ストレッチャー':v==='車'?'車椅子':v==='杖'?'杖歩行':v==='歩行器歩行'?'歩行器':v;
 
  function fromExcel(books,config){
   const C=root.WardCore;

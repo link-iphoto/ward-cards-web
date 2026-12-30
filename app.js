@@ -598,6 +598,8 @@
     if(['bath.outbound','bath.change','bath.inbound'].includes(binding.field)){
      if(v==='スト')v='ストレッチャー';
      if(v==='車')v='車椅子';
+     if(v==='杖')v='杖歩行';
+     if(v==='歩行器歩行')v='歩行器';
     }
     if(binding.field==='bed'&&!seed.beds.includes(v))throw Error('登録済みのベッド番号ではありません。');if(binding.field==='bed'&&active().some(x=>x.id!==p.id&&x.bed===v))throw Error('ベッドが重複します。');if(binding.field==='name'&&!v.trim())throw Error('空の氏名は取り込めません。');if(binding.field==='meal'&&!['談話','A','B','経管','禁食'].includes(v))throw Error('食事区分を確認してください。');const path=binding.field.split('.');if(path.length===2)p[path[0]][path[1]]=v;else p[path[0]]=v;});b.disabled=true;b.textContent='反映済み';toast('カードに取り込みました。');return;}
   if(b.id==='accept-overwrite'){const fn=pendingDiff?.continuation;$('#message-dialog').close();if(fn)await fn();return;}
