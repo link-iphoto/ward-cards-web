@@ -75,6 +75,14 @@
   const family=group.startsWith('unassigned-')?group.slice(11):C.GROUPS[group].family;
   return `<article class="sort-card ${family}" draggable="${family!=='laundry'}" data-id="${p.id}" data-group="${group}" data-index="${index}"><div class="sort-line">${family!=='laundry'?'<span class="handle" aria-hidden="true">⠿</span>':''}${family!=='bath'?`<span class="sort-bed">${esc(p.bed)}</span>`:''}<button class="sort-name" data-edit="${p.id}">${esc(p.name)}</button><span class="sort-number">${index+1}</span></div>${family==='bath'?`<div class="sort-meta">${esc(p.bed)} · ${esc(p.bath.kind||'入浴形態未設定')}</div>`:''}${family==='care'?`<div class="tags">${badges(p)}</div>${carePreview(p)}`:''}${family==='bath'?`<div class="sort-tools"><select data-move="${p.id}" aria-label="${esc(p.name)}の移動先"><option value="">↔</option>${Object.entries(C.GROUPS).filter(([k,g])=>g.family===family&&k!==group).map(([k,g])=>`<option value="${k}">${g.label}</option>`).join('')}<option value="unassigned-bath">未配置へ戻す</option></select></div>`:''}</article>`;
  }
+ function laundryRows(k){
+  const beds=seed.beds.filter(b=>C.roomGroup({bed:b})===k.slice(-1)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),byBed=new Map(active().map(p=>[p.bed,p]));
+  return beds.map(bed=>({bed,p:byBed.get(bed)}));
+ }
+ function laundryCount(k){
+  const rows=laundryRows(k),occupied=rows.filter(row=>row.p).length;
+  return `${occupied} / ${rows.length}床（空床 ${rows.length-occupied}）`;
+ }
  function placementCards(k,family){
   if(family==='bath'){
    const counts=new Map(),seen=new Set();
@@ -90,7 +98,12 @@
     return heading+sortCard(id,k,i);
    }).join('');
   }
-  if(family==='laundry')return state.orders[k].map((id,i)=>sortCard(id,k,i)).join('');
+  if(family==='laundry'){
+   const rows=laundryRows(k);
+   const fixed=rows.map(({bed,p},i)=>p?sortCard(p.id,k,i):`<article class="sort-card laundry laundry-vacant" draggable="false" data-index="${i}"><div class="sort-line"><span class="sort-bed">${esc(bed)}</span><span class="subtle">空床</span><span class="sort-number">${i+1}</span></div></article>`).join('');
+   const pending=state.orders[k].filter(id=>id.startsWith('?'));
+   return fixed+(pending.length?'<p class="subtle">取込内容の確認が必要な行</p>'+pending.map((id,i)=>sortCard(id,k,rows.length+i)).join(''):'');
+  }
   const roomOf=id=>C.careBlankRoom(id)||C.room(byId(id));
   const rooms=[...new Set([...seed.beds.filter(b=>C.roomGroup({bed:b})===k.slice(-1)).map(b=>b.split('-')[0]),...state.orders[k].map(roomOf)])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   return rooms.map(room=>{const rows=state.orders[k].map((id,i)=>({id,i})).filter(x=>roomOf(x.id)===room),next=state.orders[k].findIndex(id=>roomOf(id).localeCompare(room,undefined,{numeric:true})>0),end=rows.length?rows.at(-1).i+1:next<0?state.orders[k].length:next;return `<section class="care-room"><h4>${esc(room)}${room==='未確認'?'':'号室'} <span>${rows.length}行</span></h4><div class="lane-list" data-drop="${k}" data-room="${esc(room)}" data-end="${end}">${rows.map(x=>sortCard(x.id,k,x.i)).join('')}</div><button class="add-blank" data-add-care-blank="${k}" data-room="${esc(room)}" ${state.orders[k].length>=C.GROUPS[k].cap?'disabled':''}>＋ 空白行</button></section>`;}).join('');
@@ -118,8 +131,8 @@
    }catch(err){$('#bath-move-error').textContent=err.message;}
   };
  }
- function board(family){const groups=Object.entries(C.GROUPS).filter(([k,g])=>g.family===family),placed=new Set(groups.flatMap(([k])=>state.orders[k])),unassigned=active().filter(p=>C.eligible(p,family)&&!placed.has(p.id)).sort(bedSort);let description={bath:'部屋の見出しで枠内の同室者をまとめて移動。個別の順番はドラッグで調整できます。',care:'部屋ごとに表示。同じ部屋の中で電カルの順番に並べ替えできます。',laundry:'部屋・ベッド番号の昇順固定です。変更は個人カードで行います。'}[family];
-  return header(names[family],description,`<button class="secondary" data-route="export">Excelへ反映 ↗</button>`)+`<div class="toolbar"><span class="tag">${family==='laundry'?'部屋・ベッド順 固定':family==='care'?'同じ部屋の中でドラッグ':'ドラッグで並べ替え'}</span><span class="subtle">${directory?'変更は作業フォルダに自動保存します。':'終了前にカードDBをファイル保存してください。'}</span></div><div class="board ${family} ${groups.length===2?'two':''}">${groups.map(([k,g])=>`<section class="lane"><div class="lane-header"><h3>${g.label}${family!=='bath'?`<small>${k.endsWith('A')?'215～222':'202～213・223・225'}</small>`:''}</h3><span>${state.orders[k].length} / ${g.cap}${family==='care'?'行':family==='bath'?'枠':'人'}</span></div><div class="lane-list" data-drop="${k}">${placementCards(k,family)||'<div class="empty">ここへカードを移動</div>'}</div>${family==='bath'?`<button class="add-blank" data-add-blank="${k}" ${state.orders[k].length>=g.cap?'disabled':''}>＋ 空白行</button>`:''}</section>`).join('')}</div><section class="unassigned"><h3>未配置 <span class="tag amber">${unassigned.length}人</span></h3><div class="lane-list" data-drop="unassigned-${family}">${unassigned.map((p,i)=>sortCard(p.id,'unassigned-'+family,i)).join('')||'<span class="subtle">対象者は全員配置されています。</span>'}</div></section>`;
+ function board(family){const groups=Object.entries(C.GROUPS).filter(([k,g])=>g.family===family),placed=new Set(groups.flatMap(([k])=>state.orders[k])),unassigned=active().filter(p=>C.eligible(p,family)&&!placed.has(p.id)).sort(bedSort);let description={bath:'部屋の見出しで枠内の同室者をまとめて移動。個別の順番はドラッグで調整できます。',care:'部屋ごとに表示。同じ部屋の中で電カルの順番に並べ替えできます。',laundry:'空床を含む全ベッドを部屋・ベッド番号の昇順で表示します。変更は個人カードで行います。'}[family];
+  return header(names[family],description,`<button class="secondary" data-route="export">Excelへ反映 ↗</button>`)+`<div class="toolbar"><span class="tag">${family==='laundry'?'部屋・ベッド順 固定':family==='care'?'同じ部屋の中でドラッグ':'ドラッグで並べ替え'}</span><span class="subtle">${directory?'変更は作業フォルダに自動保存します。':'終了前にカードDBをファイル保存してください。'}</span></div><div class="board ${family} ${groups.length===2?'two':''}">${groups.map(([k,g])=>`<section class="lane"><div class="lane-header"><h3>${g.label}${family!=='bath'?`<small>${k.endsWith('A')?'215～222':'202～213・223・225'}</small>`:''}</h3><span>${family==='laundry'?laundryCount(k):`${state.orders[k].length} / ${g.cap}${family==='care'?'行':'枠'}`}</span></div><div class="lane-list" data-drop="${k}">${placementCards(k,family)||'<div class="empty">ここへカードを移動</div>'}</div>${family==='bath'?`<button class="add-blank" data-add-blank="${k}" ${state.orders[k].length>=g.cap?'disabled':''}>＋ 空白行</button>`:''}</section>`).join('')}</div><section class="unassigned"><h3>未配置 <span class="tag amber">${unassigned.length}人</span></h3><div class="lane-list" data-drop="unassigned-${family}">${unassigned.map((p,i)=>sortCard(p.id,'unassigned-'+family,i)).join('')||'<span class="subtle">対象者は全員配置されています。</span>'}</div></section>`;
  }
  function review(){const unresolved=state.issues.filter(q=>!q.resolved);return header('元データの食い違いを確認','患者一覧を基本に取り込みました。表記の違いは、本人を確認してひも付けてください。')+`<div class="notice info"><p>候補は名前・部屋から選んでいます。候補が正しいか確認してから確定してください。ベッド位置が違う場合は、個人カードの部屋・ベッドを修正できます。</p></div>`+unresolved.map(q=>`<section class="issue-card"><p><b>${esc(q.text)}</b></p><div class="issue-source">${esc(q.source)}</div><div class="issue-actions">${q.kind==='link'?`<select id="target-${q.id}" aria-label="対応する患者">${active().sort(bedSort).map(p=>`<option value="${p.id}" ${p.id===q.suggested?'selected':''}>${esc(p.bed+' '+p.name)}</option>`).join('')}</select><label class="checkline"><input type="checkbox" id="adopt-${q.id}">元用紙の「${esc(q.sourceName)}」を正式名にする</label><button class="primary" data-resolve="${q.id}">この人にひも付ける</button>`:`<button data-edit="${q.residentId}">個人カードを確認</button><button class="primary" data-resolve="${q.id}">現在の名簿の配置を採用</button>`}</div></section>`).join('')+(unresolved.length?'':`<div class="empty">取込内容の確認が完了しました。<br><button data-route="export" class="primary">出力前のチェックへ</button></div>`);}
  function rooms(){
