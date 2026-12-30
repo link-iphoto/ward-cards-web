@@ -142,7 +142,7 @@
  async function generate(key,state,seed,date) {
   state=WardCore.syncRoomGroups(WardCore.copy(state));
   const w=await read(bytes64(seed.templates[key]));const people=new Map(state.residents.filter(p=>p.active).map(p=>[p.id,p])),bedMap=new Map([...people.values()].map(p=>[p.bed,p]));
-  const list=k=>(state.orders[k]||[]).map(id=>people.get(id)).filter(Boolean),bathSlots=k=>(state.orders[k]||[]).map(id=>people.get(id)||null),put=(s,r,v,f,st)=>set(w,s,r,v,f,st);
+  const bathSlots=k=>(state.orders[k]||[]).map(id=>people.get(id)||null),put=(s,r,v,f,st)=>set(w,s,r,v,f,st);
   const bind=(s,r,p,field)=>{if(p&&w.sheets[s].patches[r])w.sheets[s].patches[r].binding={id:p.id,field};};
   if(key==='map'||key==='food'){
    const ns=nameStyles(w,key==='map'?'２階':'元データ');
@@ -169,7 +169,21 @@
    ns.finish();
   }
   if(key==='laundry')for(const [group,sn] of [['laundry-A','Ａグループ'],['laundry-B','Ｂグループ']]){
-   const arr=list(group);for(let i=0;i<30;i++){const p=arr[i],r=i+5,room=p?Number(p.bed.split('-')[0]):'',same=p&&arr[i-1]&&p.bed.split('-')[0]===arr[i-1].bed.split('-')[0];put(sn,'T'+r,room);put(sn,'A'+r,room&&!same?room:'',`IF(T${r}="","",IF(T${r}=T${r-1},"",T${r}))`);put(sn,'B'+r,p?.name||'');bind(sn,'B'+r,p,'name');put(sn,'C'+r,p?'様':'',`IF(B${r}="","","様")`);}
+    const side=group.slice(-1),beds=seed.beds.filter(b=>WardCore.roomGroup({bed:b})===side).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),arr=beds.map(b=>bedMap.get(b));
+    if(beds.length>30)throw Error('洗濯表のベッド枠が用紙の行数を超えています。');
+    for(let i=0;i<30;i++){
+     const p=arr[i],r=i+5,room=p?Number(p.bed.split('-')[0]):'',same=p&&arr[i-1]&&p.bed.split('-')[0]===arr[i-1].bed.split('-')[0];
+     put(sn,'T'+r,room);
+     if(!p){
+      for(const col of 'ABCDEFGHIJKLMNOPQRS'){
+       const ref=col+r,cell=w.sheets[sn].cells[ref];
+       if('ABC'.includes(col)||cell&&(cell.value!==''||cell.formula))put(sn,ref,'');
+      }
+      continue;
+     }
+     put(sn,'A'+r,!same?room:'',`IF(T${r}="","",IF(T${r}=T${r-1},"",T${r}))`);
+     put(sn,'B'+r,p.name);bind(sn,'B'+r,p,'name');put(sn,'C'+r,'様',`IF(B${r}="","","様")`);
+    }
    hideHelper(w.sheets[sn],'T');
   }
   if(key==='bath'){
